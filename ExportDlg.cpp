@@ -19,7 +19,7 @@
 #include "stdafx.h"
 #include "ExportDlg.h"
 
-#include "mainDlg.h"
+#include "MainDlg.h"
 #include "settings.h"
 #include "global.h"
 #include "langpack.h"
@@ -27,10 +27,7 @@
 ExportDlg::ExportDlg(CWnd* pParent /*=NULL*/)
     : CThemeDialog(ExportDlg::IDD, pParent)
 {
-    if (!Create(IDD, pParent)) {
-        AfxMessageBox(_T("Failed to create export window on your system"));
-        exit(0);
-    }
+    Create(IDD, pParent);
 }
 
 ExportDlg::~ExportDlg(void)
@@ -94,12 +91,17 @@ void ExportDlg::InitCheckbox(CString section, int nID)
 
 void ExportDlg::OnDestroy()
 {
-    mainDlg->exportDlg = NULL;
+    if (mainDlg->exportDlg == this) {
+        mainDlg->exportDlg = nullptr;
+    }
     CThemeDialog::OnDestroy();
 }
 
 void ExportDlg::PostNcDestroy()
 {
+    if (mainDlg->exportDlg == this) {
+        mainDlg->exportDlg = nullptr;
+    }
     CThemeDialog::PostNcDestroy();
     delete this;
 }

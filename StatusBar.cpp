@@ -20,36 +20,6 @@
 #include "StatusBar.h"   
 #include "global.h"
 
-static bool IsWritableMemory(const void* ptr, SIZE_T size)
-{
-    if (!ptr || size == 0)
-        return false;
-
-    MEMORY_BASIC_INFORMATION mbi = {};
-
-    if (VirtualQuery(ptr, &mbi, sizeof(mbi)) != sizeof(mbi))
-        return false;
-
-    if (mbi.State != MEM_COMMIT)
-        return false;
-
-    if (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD))
-        return false;
-
-    DWORD protect = mbi.Protect & 0xFF;
-
-    if (protect != PAGE_READWRITE &&
-        protect != PAGE_WRITECOPY &&
-        protect != PAGE_EXECUTE_READWRITE &&
-        protect != PAGE_EXECUTE_WRITECOPY)
-        return false;
-
-    BYTE* end = static_cast<BYTE*>(mbi.BaseAddress) + mbi.RegionSize;
-    BYTE* requestedEnd = static_cast<BYTE*>(const_cast<void*>(ptr)) + size;
-
-    return requestedEnd <= end;
-}
-
 BEGIN_MESSAGE_MAP(StatusBar, CStatusBar)
     //{{AFX_MSG_MAP(StatusBar)   
     ON_MESSAGE(WM_IDLEUPDATECMDUI, OnIdleUpdateCmdUI)
@@ -81,34 +51,7 @@ void StatusBar::OnMouseMove(UINT nFlags, CPoint point)
 
 LRESULT StatusBar::OnGetText(WPARAM wParam, LPARAM lParam)
 {
-    if (!lParam)
-        return 0;
-
-    // Get required text length.
-    LRESULT textInfo = DefWindowProc(
-        SB_GETTEXTLENGTH,
-        wParam,
-        0
-    );
-
-    // SBT_OWNERDRAW returns application-defined data, not text.
-    if (HIWORD(textInfo) & SBT_OWNERDRAW)
-        return 0;
-
-    SIZE_T bufferSize = (static_cast<SIZE_T>(LOWORD(textInfo)) + 1)
-        * sizeof(WCHAR);
-
-    if (!IsWritableMemory(
-        reinterpret_cast<void*>(lParam),
-        bufferSize))
-    {
-        TRACE(_T("Invalid SB_GETTEXTW buffer: %p, size: %zu\n"),
-            reinterpret_cast<void*>(lParam), bufferSize);
-
-        return 0;
-    }
-
-    return DefWindowProc(SB_GETTEXTW, wParam, lParam);
+    return 0;
 }
 
 BOOL StatusBar::OnEraseBkgnd(CDC* pDC)

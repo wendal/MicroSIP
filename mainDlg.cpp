@@ -20,7 +20,7 @@
 
 #define THIS_FILENAME "mainDlg.cpp"
 
-#include "mainDlg.h"
+#include "MainDlg.h"
 #include "microsip.h"
 
 #include "Mmsystem.h"
@@ -55,12 +55,14 @@
 #define new DEBUG_NEW
 #endif
 
-CmainDlg* mainDlg;
+MainDlg* mainDlg;
 
 static UINT WM_SHELLHOOKMESSAGE;
 static UINT WM_TASKBARRESTARTMESSAGE;
 
 static bool updateCheckerShow = false;
+// URL used by the last update check, to verify that the download link is same-origin
+static CString updateCheckerUrl;
 
 static UINT BASED_CODE indicators[] =
 {
@@ -137,13 +139,13 @@ DWORD WINAPI gethostbyaddrThread(LPVOID lpParam)
 static void on_reg_started2(pjsua_acc_id acc_id, pjsua_reg_info* info)
 {
     statistics.cbRegStarted++;
-    statistics.cbRegStartedTime = CTime::GetCurrentTime().GetTime();
+    statistics.cbRegStartedTime = GetTickCount64();
     if (info->renew) {
         PostMessage(mainDlg->m_hWnd, UM_ON_REG_STARTED, (WPARAM)acc_id, 0);
     }
 }
 
-LRESULT CmainDlg::onRegStarted(WPARAM wParam, LPARAM lParam)
+LRESULT MainDlg::onRegStarted(WPARAM wParam, LPARAM lParam)
 {
     usersDirectorySequence = 0;
 
@@ -159,7 +161,7 @@ LRESULT CmainDlg::onRegStarted(WPARAM wParam, LPARAM lParam)
 static void on_reg_state2(pjsua_acc_id acc_id, pjsua_reg_info* info)
 {
     statistics.cbRegState++;
-    statistics.cbRegStateTime = CTime::GetCurrentTime().GetTime();
+    statistics.cbRegStateTime = GetTickCount64();
     if (!IsWindow(mainDlg->m_hWnd)) {
         return;
     }
@@ -176,7 +178,7 @@ static void on_reg_state2(pjsua_acc_id acc_id, pjsua_reg_info* info)
     PostMessage(mainDlg->m_hWnd, UM_ON_REG_STATE2, (WPARAM)info->cbparam->code, (LPARAM)str);
 }
 
-LRESULT CmainDlg::onRegState2(WPARAM wParam, LPARAM lParam)
+LRESULT MainDlg::onRegState2(WPARAM wParam, LPARAM lParam)
 {
     int code = wParam;
     CString headerError;
@@ -237,7 +239,7 @@ static void call_timeout_callback(pj_timer_heap_t* timer_heap,
 static void on_call_state(pjsua_call_id call_id, pjsip_event* e)
 {
     statistics.cbCallState++;
-    statistics.cbCallStateTime = CTime::GetCurrentTime().GetTime();
+    statistics.cbCallStateTime = GetTickCount64();
     statistics.cbCallStateRole = -1;
     statistics.cbCallStateState = -1;
     statistics.postCallState = 0;
@@ -278,6 +280,9 @@ static void on_call_state(pjsua_call_id call_id, pjsip_event* e)
             if (hidden) {
                 if (call_info->state == PJSIP_INV_STATE_DISCONNECTED) {
                     pjsua_call_set_user_data(call_info->id, NULL);
+                    statistics.deleteUserDataTime = GetTickCount64();
+                    statistics.deleteUserDataId = 4;
+                    statistics.deleteUserData = (int)user_data;
                     delete user_data;
                     user_data = nullptr;
                 }
@@ -337,7 +342,7 @@ on_call_state_exit:
     delete call_info;
 }
 
-LRESULT CmainDlg::onCallState(WPARAM wParam, LPARAM lParam)
+LRESULT MainDlg::onCallState(WPARAM wParam, LPARAM lParam)
 {
     statistics.postCallState0 = 1;
     pjsua_call_info* call_info = (pjsua_call_info*)wParam;
@@ -358,7 +363,7 @@ LRESULT CmainDlg::onCallState(WPARAM wParam, LPARAM lParam)
     if (!accountSettings.singleMode) {
         if (call_info->state != PJSIP_INV_STATE_DISCONNECTED && call_info->state != PJSIP_INV_STATE_CONNECTING) {
             if (!sipuriAlt.user.IsEmpty()) {
-                adder.AppendFormat(_T("%s · "), sipuriAlt.user);
+                adder.AppendFormat(_T("%s \xB7 "), sipuriAlt.user);
             }
             if (call_info->remote_contact.slen > 0) {
                 SIPURI contactURI;
@@ -376,7 +381,7 @@ LRESULT CmainDlg::onCallState(WPARAM wParam, LPARAM lParam)
                     }
                     CloseHandle(hThread);
                 }
-                adder.AppendFormat(_T("%s · "), contactDomain);
+                adder.AppendFormat(_T("%s \xB7 "), contactDomain);
             }
         }
     }
@@ -468,12 +473,13 @@ LRESULT CmainDlg::onCallState(WPARAM wParam, LPARAM lParam)
                             else if (srtp || (proto & PJMEDIA_TP_PROFILE_SRTP)) {
                                 bool secure = false;
                                 if (transport_tls != -1) {
-                                    pj_pool_t* tmp_pool = pjsua_pool_create("msip_ocs", 256, 256);
+                                    pj_pool_t* tmp_pool = pjsua_pool_create("msip_ocs", 512, 256);
                                     if (tmp_pool) {
                                         pjsua_acc_config acc_cfg;
                                         pjsua_acc_config_default(&acc_cfg);
                                         if (pjsua_acc_get_config(call_info->acc_id, tmp_pool, &acc_cfg) == PJ_SUCCESS) {
-                                            secure = pj_strstr(&acc_cfg.id, &pj_str(";transport=tls"));
+                                            pj_str_t tls_transport = pj_str(";transport=tls");
+                                            secure = (pj_strstr(&acc_cfg.id, &tls_transport) != nullptr);
                                         }
                                         pj_pool_release(tmp_pool);
                                     }
@@ -492,7 +498,7 @@ LRESULT CmainDlg::onCallState(WPARAM wParam, LPARAM lParam)
                             if (ice) {
                                 adder.Append(_T(", ICE"));
                             }
-                            adder.Append(_T(" · "));
+                            adder.Append(_T(" \xB7 "));
                         }
                     }
                 }
@@ -715,6 +721,9 @@ LRESULT CmainDlg::onCallState(WPARAM wParam, LPARAM lParam)
     // --delete user data
     if (call_info->state == PJSIP_INV_STATE_DISCONNECTED) {
         if (user_data) {
+            statistics.deleteUserDataTime = GetTickCount64();
+            statistics.deleteUserDataId = 5;
+            statistics.deleteUserData = (int)user_data;
             delete user_data;
             user_data = nullptr;
         }
@@ -731,7 +740,7 @@ LRESULT CmainDlg::onCallState(WPARAM wParam, LPARAM lParam)
     }
     if (hasCalls) {
 #ifdef _GLOBAL_VIDEO
-        SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_AWAYMODE_REQUIRED | ES_DISPLAY_REQUIRED | (mainDlg->previewWin ? ES_DISPLAY_REQUIRED : 0));
+        SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_AWAYMODE_REQUIRED | ES_DISPLAY_REQUIRED | (mainDlg->previewDlg ? ES_DISPLAY_REQUIRED : 0));
 #else
         SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_AWAYMODE_REQUIRED);
 #endif
@@ -746,7 +755,7 @@ LRESULT CmainDlg::onCallState(WPARAM wParam, LPARAM lParam)
 static void on_call_media_state(pjsua_call_id call_id)
 {
     statistics.cbCallMediaState++;
-    statistics.cbCallMediaStateTime = CTime::GetCurrentTime().GetTime();
+    statistics.cbCallMediaStateTime = GetTickCount64();
     pjsua_call_info* call_info = new pjsua_call_info();
     if (pjsua_call_get_info(call_id, call_info) != PJ_SUCCESS || call_info->state == PJSIP_INV_STATE_NULL) {
         return;
@@ -799,7 +808,7 @@ static void on_call_media_state(pjsua_call_id call_id)
     PostMessage(mainDlg->m_hWnd, UM_ON_CALL_MEDIA_STATE, (WPARAM)call_info, (LPARAM)user_data);
 }
 
-LRESULT CmainDlg::onCallMediaState(WPARAM wParam, LPARAM lParam)
+LRESULT MainDlg::onCallMediaState(WPARAM wParam, LPARAM lParam)
 {
     pjsua_call_info* call_info = (pjsua_call_info*)wParam;
     call_user_data* user_data = (call_user_data*)lParam;
@@ -846,7 +855,7 @@ static void on_call_media_event(pjsua_call_id call_id,
     pjmedia_event* event)
 {
     statistics.cbCallMediaEvent++;
-    statistics.cbCallMediaEventTime = CTime::GetCurrentTime().GetTime();
+    statistics.cbCallMediaEventTime = GetTickCount64();
     //char event_name[5];
 
     //PJ_LOG(5, (THIS_FILENAME, "Event %s",
@@ -884,7 +893,7 @@ static void on_incoming_call(pjsua_acc_id acc, pjsua_call_id call_id,
     pjsip_rx_data* rdata)
 {
     statistics.cbIncomingCall++;
-    statistics.cbIncomingCallTime = CTime::GetCurrentTime().GetTime();
+    statistics.cbIncomingCallTime = GetTickCount64();
     statistics.postIncomingCall = 0;
 
     if (accountSettings.forceCodec) {
@@ -918,7 +927,7 @@ static void on_incoming_call(pjsua_acc_id acc, pjsua_call_id call_id,
 }
 
 
-LRESULT CmainDlg::onIncomingCall(WPARAM wParam, LPARAM lParam)
+LRESULT MainDlg::onIncomingCall(WPARAM wParam, LPARAM lParam)
 {
     pjsua_call_id call_id = (pjsua_call_id)wParam;
 
@@ -1262,7 +1271,7 @@ LRESULT CmainDlg::onIncomingCall(WPARAM wParam, LPARAM lParam)
 static void on_nat_detect(const pj_stun_nat_detect_result * res)
 {
     statistics.cbNatDetect++;
-    statistics.cbNatDetectTime = CTime::GetCurrentTime().GetTime();
+    statistics.cbNatDetectTime = GetTickCount64();
     if (res->status != PJ_SUCCESS) {
         pjsua_perror(THIS_FILENAME, "NAT detection failed", res->status);
     }
@@ -1302,14 +1311,14 @@ static void on_nat_detect(const pj_stun_nat_detect_result * res)
 void on_buddy_state(pjsua_buddy_id buddy_id)
 {
     statistics.cbBuddyState++;
-    statistics.cbBuddyStateTime = CTime::GetCurrentTime().GetTime();
+    statistics.cbBuddyStateTime = GetTickCount64();
     if (!IsWindow(mainDlg->m_hWnd)) {
         return;
     }
     mainDlg->PostMessage(UM_ON_BUDDY_STATE, (WPARAM)buddy_id);
 }
 
-LRESULT CmainDlg::onBuddyState(WPARAM wParam, LPARAM lParam)
+LRESULT MainDlg::onBuddyState(WPARAM wParam, LPARAM lParam)
 {
     if (isSubscribed && is_pjsua_running()) {
         pjsua_buddy_id buddy_id = wParam;
@@ -1365,7 +1374,7 @@ LRESULT CmainDlg::onBuddyState(WPARAM wParam, LPARAM lParam)
 static void on_pager2(pjsua_call_id call_id, const pj_str_t * from, const pj_str_t * to, const pj_str_t * contact, const pj_str_t * mime_type, const pj_str_t * body, pjsip_rx_data * rdata, pjsua_acc_id acc_id)
 {
     statistics.cbPager++;
-    statistics.cbPagerTime = CTime::GetCurrentTime().GetTime();
+    statistics.cbPagerTime = GetTickCount64();
     if (pj_strcmp2(mime_type, "text/plain") != 0 || accountSettings.disableMessaging) {
         return;
     }
@@ -1394,7 +1403,7 @@ static void on_pager2(pjsua_call_id call_id, const pj_str_t * from, const pj_str
 static void on_pager_status2(pjsua_call_id call_id, const pj_str_t * to, const pj_str_t * body, void* user_data, pjsip_status_code status, const pj_str_t * reason, pjsip_tx_data * tdata, pjsip_rx_data * rdata, pjsua_acc_id acc_id)
 {
     statistics.cbPagerStatus++;
-    statistics.cbPagerStatusTime = CTime::GetCurrentTime().GetTime();
+    statistics.cbPagerStatusTime = GetTickCount64();
     if (status >= 300) {
         if (IsWindow(mainDlg->m_hWnd)) {
             CString* number = new CString();
@@ -1426,7 +1435,7 @@ static void on_call_transfer_status(pjsua_call_id call_id,
     pj_bool_t * p_cont)
 {
     statistics.cbCallTransferStatus++;
-    statistics.cbCallTransferStatusTime = CTime::GetCurrentTime().GetTime();
+    statistics.cbCallTransferStatusTime = GetTickCount64();
     pjsua_call_info* call_info = new pjsua_call_info();
     if (pjsua_call_get_info(call_id, call_info) != PJ_SUCCESS || call_info->state == PJSIP_INV_STATE_NULL) {
         return;
@@ -1456,7 +1465,7 @@ static void on_call_transfer_status(pjsua_call_id call_id,
     PostMessage(mainDlg->m_hWnd, UM_ON_CALL_TRANSFER_STATUS, (WPARAM)call_info, (LPARAM)str);
 }
 
-LRESULT CmainDlg::onCallTransferStatus(WPARAM wParam, LPARAM lParam)
+LRESULT MainDlg::onCallTransferStatus(WPARAM wParam, LPARAM lParam)
 {
     pjsua_call_info* call_info = (pjsua_call_info*)wParam;
     call_user_data* user_data = (call_user_data*)call_info->call_id.ptr;
@@ -1483,7 +1492,7 @@ LRESULT CmainDlg::onCallTransferStatus(WPARAM wParam, LPARAM lParam)
 static void on_call_transfer_request2(pjsua_call_id call_id, const pj_str_t * dst, pjsip_status_code * code, pjsua_call_setting * opt)
 {
     statistics.cbCallTransferRequest++;
-    statistics.cbCallTransferRequestTime = CTime::GetCurrentTime().GetTime();
+    statistics.cbCallTransferRequestTime = GetTickCount64();
     SIPURI sipuri;
     MSIP::ParseSIPURI(MSIP::PjToStr(dst, TRUE), sipuri);
     pj_bool_t cont;
@@ -1494,13 +1503,13 @@ static void on_call_transfer_request2(pjsua_call_id call_id, const pj_str_t * ds
     else if (!accountSettings.accountId || sipuri.domain != get_account_domain()) {
         number.Append(_T("@") + sipuri.domain);
     }
-    char* buf = MSIP::WideCharToPjStr(number);
+    pj_str_t pj_number = MSIP::StrToPjStr(number);
     on_call_transfer_status(call_id,
         0,
-        &pj_str(buf),
+        &pj_number,
         PJ_FALSE,
         &cont);
-    free(buf);
+    free(pj_number.ptr);
     //--
     if (!code) {
         // if our function call
@@ -1535,7 +1544,7 @@ static void on_call_transfer_request2(pjsua_call_id call_id, const pj_str_t * ds
 static void on_call_replace_request2(pjsua_call_id call_id, pjsip_rx_data * rdata, int* st_code, pj_str_t * st_text, pjsua_call_setting * opt)
 {
     statistics.cbCallReplaceRequest++;
-    statistics.cbCallReplaceRequestTime = CTime::GetCurrentTime().GetTime();
+    statistics.cbCallReplaceRequestTime = GetTickCount64();
     pjsua_call_info call_info;
     if (pjsua_call_get_info(call_id, &call_info) == PJ_SUCCESS) {
         if (!call_info.rem_vid_cnt) {
@@ -1545,12 +1554,13 @@ static void on_call_replace_request2(pjsua_call_id call_id, pjsip_rx_data * rdat
     else {
         opt->vid_cnt = 0;
     }
+    opt->txt_cnt = 0;
 }
 
 static void on_call_replaced(pjsua_call_id old_call_id, pjsua_call_id new_call_id)
 {
     statistics.cbCallReplaced++;
-    statistics.cbCallReplacedTime = CTime::GetCurrentTime().GetTime();
+    statistics.cbCallReplacedTime = GetTickCount64();
     pjsua_call_info call_info;
     if (pjsua_call_get_info(new_call_id, &call_info) == PJ_SUCCESS) {
         on_call_transfer_request2(old_call_id, &call_info.remote_info, NULL, NULL);
@@ -1560,7 +1570,7 @@ static void on_call_replaced(pjsua_call_id old_call_id, pjsua_call_id new_call_i
 static void on_mwi_info(pjsua_acc_id acc_id, pjsua_mwi_info * mwi_info)
 {
     statistics.cbMWIInfo++;
-    statistics.cbMWIInfoTime = CTime::GetCurrentTime().GetTime();
+    statistics.cbMWIInfoTime = GetTickCount64();
     bool hasMail = false;
     if (mwi_info->rdata->msg_info.ctype) {
         const pjsip_ctype_hdr* ctype = mwi_info->rdata->msg_info.ctype;
@@ -1594,7 +1604,7 @@ static void on_mwi_info(pjsua_acc_id acc_id, pjsua_mwi_info * mwi_info)
     PostMessage(mainDlg->m_hWnd, UM_ON_MWI_INFO, (WPARAM)hasMail, lParam);
 }
 
-LRESULT CmainDlg::onMWIInfo(WPARAM wParam, LPARAM lParam)
+LRESULT MainDlg::onMWIInfo(WPARAM wParam, LPARAM lParam)
 {
     bool hasMail = (bool)wParam;
     pageDialer->UpdateVoicemailButton(hasMail);
@@ -1604,14 +1614,14 @@ LRESULT CmainDlg::onMWIInfo(WPARAM wParam, LPARAM lParam)
 static void on_dtmf_digit(pjsua_call_id call_id, int digit)
 {
     statistics.cbDtmfDigit++;
-    statistics.cbDtmfDigitTime = CTime::GetCurrentTime().GetTime();
+    statistics.cbDtmfDigitTime = GetTickCount64();
     if (!IsWindow(mainDlg->m_hWnd)) {
         return;
     }
     mainDlg->PostMessage(UM_ON_DTMF_DIGIT, (WPARAM)call_id, (LPARAM)digit);
 }
 
-LRESULT CmainDlg::onDTMFDigit(WPARAM wParam, LPARAM lParam)
+LRESULT MainDlg::onDTMFDigit(WPARAM wParam, LPARAM lParam)
 {
     if (!pageDialer->muteOutput) {
         pjsua_call_id call_id = wParam;
@@ -1627,7 +1637,7 @@ LRESULT CmainDlg::onDTMFDigit(WPARAM wParam, LPARAM lParam)
 static void on_call_tsx_state(pjsua_call_id call_id, pjsip_transaction * tsx, pjsip_event * e)
 {
     statistics.cbCallTsxState++;
-    statistics.cbCallTsxStateTime = CTime::GetCurrentTime().GetTime();
+    statistics.cbCallTsxStateTime = GetTickCount64();
     const pjsip_method update_method = {
         PJSIP_OTHER_METHOD,
         { "UPDATE", 6 }
@@ -1779,7 +1789,7 @@ static pjsip_redirect_op on_call_redirected(pjsua_call_id call_id,
     const pjsip_event * e)
 {
     statistics.cbCallRedirected++;
-    statistics.cbCallRedirectedTime = CTime::GetCurrentTime().GetTime();
+    statistics.cbCallRedirectedTime = GetTickCount64();
     return PJSIP_REDIRECT_ACCEPT_REPLACE;
 }
 
@@ -1831,23 +1841,23 @@ VOID CALLBACK RouteChangeCallback(
     }
 }
 
-CmainDlg::~CmainDlg(void)
+MainDlg::~MainDlg(void)
 {
 }
 
-void CmainDlg::OnDestroy()
+void MainDlg::OnDestroy()
 {
-    statistics.destroyTime = CTime::GetCurrentTime().GetTime();
+    statistics.destroyTime = GetTickCount64();
     CBaseDialog::OnDestroy();
 }
 
-void CmainDlg::PostNcDestroy()
+void MainDlg::PostNcDestroy()
 {
-    statistics.destroyNcTime = CTime::GetCurrentTime().GetTime();
+    statistics.destroyNcTime = GetTickCount64();
     CBaseDialog::PostNcDestroy();
 }
 
-void CmainDlg::DoDataExchange(CDataExchange * pDX)
+void MainDlg::DoDataExchange(CDataExchange * pDX)
 {
     CBaseDialog::DoDataExchange(pDX);
     //	DDX_Control(pDX, IDD_MAIN, *mainDlg);
@@ -1855,7 +1865,7 @@ void CmainDlg::DoDataExchange(CDataExchange * pDX)
     DDX_Control(pDX, IDC_MAIN_MENU, m_ButtonMenu);
 }
 
-BEGIN_MESSAGE_MAP(CmainDlg, CBaseDialog)
+BEGIN_MESSAGE_MAP(MainDlg, CBaseDialog)
     ON_WM_CREATE()
     ON_WM_SYSCOMMAND()
     ON_WM_QUERYENDSESSION()
@@ -1875,6 +1885,7 @@ BEGIN_MESSAGE_MAP(CmainDlg, CBaseDialog)
     ON_BN_CLICKED(IDC_MAIN_MENU, OnBnClickedMenu)
     ON_MESSAGE(UM_CREATED, OnCreated)
     ON_MESSAGE(UM_RUN_CMD, OnRunCmd)
+    ON_MESSAGE(UM_WORKER_ERROR, OnWorkerError)
     ON_MESSAGE(UM_NOTIFYICON, onTrayNotify)
     ON_MESSAGE(UM_CREATE_RINGING, onCreateRingingDlg)
     ON_MESSAGE(UM_REFRESH_LEVELS, onRefreshLevels)
@@ -1918,18 +1929,18 @@ BEGIN_MESSAGE_MAP(CmainDlg, CBaseDialog)
     ON_COMMAND(ID_MENU_IMPORT_CONTACTS, OnMenuImportContacts)
     ON_COMMAND(ID_LOG, OnMenuLog)
     ON_COMMAND(ID_EXIT, OnMenuExit)
-    ON_NOTIFY(TCN_SELCHANGE, IDC_MAIN_TAB, &CmainDlg::OnTcnSelchangeTab)
-    ON_NOTIFY(TCN_SELCHANGING, IDC_MAIN_TAB, &CmainDlg::OnTcnSelchangingTab)
+    ON_NOTIFY(TCN_SELCHANGE, IDC_MAIN_TAB, &MainDlg::OnTcnSelchangeTab)
+    ON_NOTIFY(TCN_SELCHANGING, IDC_MAIN_TAB, &MainDlg::OnTcnSelchangingTab)
     ON_COMMAND(ID_MENU_WEBSITE, OnMenuWebsite)
     ON_COMMAND(ID_MENU_HELP, OnMenuHelp)
     ON_COMMAND(ID_MENU_ADDL, OnMenuAddl)
     ON_COMMAND(ID_MUTE_INPUT, OnMuteInput)
     ON_COMMAND(ID_MUTE_OUTPUT, OnMuteOutput)
-    ON_UPDATE_COMMAND_UI(IDS_STATUSBAR, &CmainDlg::OnUpdatePane)
-    ON_UPDATE_COMMAND_UI(IDS_STATUSBAR2, &CmainDlg::OnUpdatePane)
+    ON_UPDATE_COMMAND_UI(IDS_STATUSBAR, &MainDlg::OnUpdatePane)
+    ON_UPDATE_COMMAND_UI(IDS_STATUSBAR2, &MainDlg::OnUpdatePane)
 END_MESSAGE_MAP()
 
-LRESULT CmainDlg::WindowProc(UINT message, WPARAM wParam, LPARAM lParam)
+LRESULT MainDlg::WindowProc(UINT message, WPARAM wParam, LPARAM lParam)
 {
     if (message == WM_TASKBARRESTARTMESSAGE) {
         ShowTrayIcon();
@@ -1937,7 +1948,7 @@ LRESULT CmainDlg::WindowProc(UINT message, WPARAM wParam, LPARAM lParam)
     return CBaseDialog::WindowProc(message, wParam, lParam);
 }
 
-BOOL CmainDlg::PreTranslateMessage(MSG * pMsg)
+BOOL MainDlg::PreTranslateMessage(MSG * pMsg)
 {
     BOOL catched = FALSE;
     if (accountSettings.enableMediaButtons) {
@@ -1953,21 +1964,21 @@ BOOL CmainDlg::PreTranslateMessage(MSG * pMsg)
     }
 }
 
-// CmainDlg message handlers
+// MainDlg message handlers
 
-void CmainDlg::OnBnClickedOk()
+void MainDlg::OnBnClickedOk()
 {
 }
 
-void CmainDlg::OnBnClickedMenu()
+void MainDlg::OnBnClickedMenu()
 {
     m_ButtonMenu.ModifyStyle(BS_DEFPUSHBUTTON, BS_PUSHBUTTON);
     MainPopupMenu(true);
     TabFocusSet();
 }
 
-CmainDlg::CmainDlg(CWnd * pParent /*=NULL*/)
-    : CBaseDialog(CmainDlg::IDD, pParent)
+MainDlg::MainDlg(CWnd * pParent /*=NULL*/)
+    : CBaseDialog(MainDlg::IDD, pParent)
 {
 #ifdef _DEBUG
     if (AllocConsole()) {
@@ -1977,7 +1988,7 @@ CmainDlg::CmainDlg(CWnd * pParent /*=NULL*/)
     }
 #endif
 
-    statistics.createTime = CTime::GetCurrentTime().GetTime();
+    statistics.createTime = GetTickCount64();
 
     mainDlg = this;
 
@@ -2023,7 +2034,7 @@ L16/48000/2;LPCM 48 kHz Stereo");
     Create(IDD, pParent);
 }
 
-int CmainDlg::OnCreate(LPCREATESTRUCT lpCreateStruct)
+int MainDlg::OnCreate(LPCREATESTRUCT lpCreateStruct)
 {
     WM_TASKBARRESTARTMESSAGE = RegisterWindowMessage(_T("TaskbarCreated"));
 
@@ -2081,7 +2092,7 @@ int CmainDlg::OnCreate(LPCREATESTRUCT lpCreateStruct)
     return CBaseDialog::OnCreate(lpCreateStruct);
 }
 
-BOOL CmainDlg::OnInitDialog()
+BOOL MainDlg::OnInitDialog()
 {
     CBaseDialog::OnInitDialog();
 
@@ -2287,13 +2298,13 @@ BOOL CmainDlg::OnInitDialog()
     return TRUE;  // return TRUE  unless you set the focus to a control
 }
 
-void CmainDlg::ApplyTheme()
+void MainDlg::ApplyTheme()
 {
     CBaseDialog::ApplyTheme();
     m_bar.SetTheme(m_nLastDark == 1);
 }
 
-void CmainDlg::InitUI()
+void MainDlg::InitUI()
 {
     onMWIInfo(0, 0); // voicemail button
     SetPaneText2();
@@ -2302,7 +2313,7 @@ void CmainDlg::InitUI()
     pageDialer->SetName();
 }
 
-void CmainDlg::ShowTrayIcon()
+void MainDlg::ShowTrayIcon()
 {
     // add tray icon
     tnd = {};
@@ -2317,14 +2328,14 @@ void CmainDlg::ShowTrayIcon()
     Shell_NotifyIcon(NIM_ADD, &tnd);
 }
 
-LRESULT CmainDlg::OnCreated(WPARAM wParam, LPARAM lParam)
+LRESULT MainDlg::OnCreated(WPARAM wParam, LPARAM lParam)
 {
     if (m_created) {
-        statistics.createdTimeCancel = CTime::GetCurrentTime().GetTime();
+        statistics.createdTimeCancel = GetTickCount64();
         return 0;
     }
     m_created = true;
-    statistics.createdTimeOk = CTime::GetCurrentTime().GetTime();
+    statistics.createdTimeOk = GetTickCount64();
 
     LRESULT pResult;
     mainDlg->OnTcnSelchangeTab(NULL, &pResult);
@@ -2351,9 +2362,9 @@ LRESULT CmainDlg::OnCreated(WPARAM wParam, LPARAM lParam)
 }
 
 // delete this after degub and is not needed
-void CmainDlg::OnShowWindow(BOOL bShow, UINT nStatus)
+void MainDlg::OnShowWindow(BOOL bShow, UINT nStatus)
 {
-    statistics.showWindowTime = CTime::GetCurrentTime().GetTime();
+    statistics.showWindowTime = GetTickCount64();
     statistics.showWindow1 = bShow;
     statistics.showWindow2 = nStatus;
     CBaseDialog::OnShowWindow(bShow, nStatus);
@@ -2362,7 +2373,7 @@ void CmainDlg::OnShowWindow(BOOL bShow, UINT nStatus)
     }
 }
 
-void CmainDlg::TrayIconUpdateTip()
+void MainDlg::TrayIconUpdateTip()
 {
     if (tnd.hWnd) {
         CString tip;
@@ -2386,7 +2397,7 @@ void CmainDlg::TrayIconUpdateTip()
     }
 }
 
-void CmainDlg::BaloonPopup(CString title, CString message, DWORD flags, UINT id)
+void MainDlg::BaloonPopup(CString title, CString message, DWORD flags, UINT id)
 {
     if (tnd.hWnd) {
         tndId = id;
@@ -2399,7 +2410,7 @@ void CmainDlg::BaloonPopup(CString title, CString message, DWORD flags, UINT id)
     }
 }
 
-void CmainDlg::SwitchDND(int state, bool update)
+void MainDlg::SwitchDND(int state, bool update)
 {
     if (state == -1) {
         accountSettings.DND = !accountSettings.DND;
@@ -2415,10 +2426,15 @@ void CmainDlg::SwitchDND(int state, bool update)
     }
 }
 
-void CmainDlg::OnMenuAccountAdd()
+void MainDlg::OnMenuAccountAdd()
 {
     if (!accountDlg) {
         accountDlg = new AccountDlg(this);
+        if (accountDlg && !accountDlg->GetSafeHwnd()) {
+            AfxMessageBox(errorStrCreateWindow + L": Account");
+            delete accountDlg;
+            accountDlg = nullptr;
+        }
     }
     else {
         accountDlg->SetForegroundWindow();
@@ -2428,10 +2444,15 @@ void CmainDlg::OnMenuAccountAdd()
     }
 }
 
-void CmainDlg::OnMenuAccountEdit(UINT nID)
+void MainDlg::OnMenuAccountEdit(UINT nID)
 {
     if (!accountDlg) {
         accountDlg = new AccountDlg(this);
+        if (accountDlg && !accountDlg->GetSafeHwnd()) {
+            AfxMessageBox(errorStrCreateWindow + L": Account");
+            delete accountDlg;
+            accountDlg = nullptr;
+        }
     }
     else {
         accountDlg->SetForegroundWindow();
@@ -2441,7 +2462,7 @@ void CmainDlg::OnMenuAccountEdit(UINT nID)
         accountDlg->Load(id ? id : -1);
     }
 }
-void CmainDlg::OnMenuAccountChange(UINT nID)
+void MainDlg::OnMenuAccountChange(UINT nID)
 {
     int idNew = nID - ID_ACCOUNT_CHANGE_RANGE + 1;
     if (accountSettings.accountId != idNew) {
@@ -2470,7 +2491,7 @@ void CmainDlg::OnMenuAccountChange(UINT nID)
                 config.pszWindowTitle = _T(_GLOBAL_NAME_NICE);
                 config.pszMainInstruction = Translate(L"Disable Account?");
                 config.pszContent = Translate(str);
-                config.pszVerificationText = Translate(L"Do not show this message again");
+                config.pszVerificationText = Translate(L"Don't show this message again");
                 config.pfCallback = NULL;
                 int button = 0;
                 HRESULT hr = TaskDialogIndirect(&config, &button, NULL, &checked);
@@ -2494,11 +2515,16 @@ void CmainDlg::OnMenuAccountChange(UINT nID)
     mainDlg->PJAccountAdd();
 }
 
-void CmainDlg::OnMenuAccountLocalEdit()
+void MainDlg::OnMenuAccountLocalEdit()
 {
     if (MACRO_ENABLE_LOCAL_ACCOUNT) {
         if (!accountDlg) {
             accountDlg = new AccountDlg(this);
+            if (accountDlg && !accountDlg->GetSafeHwnd()) {
+                AfxMessageBox(errorStrCreateWindow + L": Account");
+                delete accountDlg;
+                accountDlg = nullptr;
+            }
         }
         else {
             accountDlg->SetForegroundWindow();
@@ -2509,16 +2535,21 @@ void CmainDlg::OnMenuAccountLocalEdit()
     }
 }
 
-void CmainDlg::OnMenuCustomRange(UINT nID)
+void MainDlg::OnMenuCustomRange(UINT nID)
 {
 }
 
-void CmainDlg::OnMenuSettings()
+void MainDlg::OnMenuSettings()
 {
     if (!settingsDlg) {
         bool showDlg = true;
         if (showDlg) {
             settingsDlg = new SettingsDlg(this);
+            if (!settingsDlg->GetSafeHwnd()) {
+                AfxMessageBox(errorStrCreateWindow + L": Settings");
+                delete settingsDlg;
+                settingsDlg = nullptr;
+            }
         }
     }
     else {
@@ -2529,82 +2560,99 @@ void CmainDlg::OnMenuSettings()
     }
 }
 
-void CmainDlg::OnMenuShortcuts()
+void MainDlg::OnMenuShortcuts()
 {
     if (!shortcutsDlg) {
         shortcutsDlg = new ShortcutsDlg(this);
+        if (shortcutsDlg && !shortcutsDlg->GetSafeHwnd()) {
+            AfxMessageBox(errorStrCreateWindow + L": Shortcuts");
+            delete shortcutsDlg;
+            shortcutsDlg = nullptr;
+        }
     }
     else {
         shortcutsDlg->SetForegroundWindow();
     }
 }
 
-void CmainDlg::OnMenuAlwaysOnTop()
+void MainDlg::OnMenuAlwaysOnTop()
 {
     accountSettings.alwaysOnTop = 1 - accountSettings.alwaysOnTop;
     AccountSettingsPendingSave();
     SetWindowPos(accountSettings.alwaysOnTop ? &this->wndTopMost : &this->wndNoTopMost, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
 }
 
-void CmainDlg::OnMenuExport()
+void MainDlg::OnMenuExport()
 {
     if (!exportDlg) {
         exportDlg = new ExportDlg(this);
+        if (exportDlg && !exportDlg->GetSafeHwnd()) {
+            AfxMessageBox(errorStrCreateWindow + L": Export");
+            delete exportDlg;
+            exportDlg = nullptr;
+        }
     }
     else {
         exportDlg->SetForegroundWindow();
     }
 }
 
-void CmainDlg::OnMenuImport()
+void MainDlg::OnMenuImport()
 {
     CString mask = _T("Ini Files (*.ini)|*.ini|");
     CFileDialog dlgFile(TRUE, _T("ini"), 0, OFN_NOCHANGEDIR | OFN_HIDEREADONLY, mask);
     if (dlgFile.DoModal() == IDOK) {
         if (!importDlg) {
             importDlg = new ImportDlg(this);
+            if (importDlg && !importDlg->GetSafeHwnd()) {
+                AfxMessageBox(errorStrCreateWindow + L": Import");
+                delete importDlg;
+                importDlg = nullptr;
+            }
         }
         else {
             importDlg->SetForegroundWindow();
         }
-        importDlg->Init(dlgFile.GetPathName());
+        if (importDlg) {
+            importDlg->Init(dlgFile.GetPathName());
+        }
     }
 }
 
-void CmainDlg::OnMenuExportCalls()
+void MainDlg::OnMenuExportCalls()
 {
     pageCalls->Export();
 }
 
-void CmainDlg::OnMenuImportCalls()
+void MainDlg::OnMenuImportCalls()
 {
     pageCalls->OnMenuImport();
 }
 
-void CmainDlg::OnMenuExportContacts()
+void MainDlg::OnMenuExportContacts()
 {
     pageContacts->Export();
 }
 
-void CmainDlg::OnMenuImportContacts()
+void MainDlg::OnMenuImportContacts()
 {
     pageContacts->OnMenuImport();
 }
 
-void CmainDlg::OnMenuLog()
+void MainDlg::OnMenuLog()
 {
     MSIP::OpenFile(accountSettings.logFile);
 }
 
-void CmainDlg::OnMenuExit()
+void MainDlg::OnMenuExit()
 {
     ShowWindow(SW_HIDE);
     OnClose();
 }
 
-LRESULT CmainDlg::onTrayNotify(WPARAM wParam, LPARAM lParam)
+LRESULT MainDlg::onTrayNotify(WPARAM wParam, LPARAM lParam)
 {
-    statistics.trayNotifyTime = CTime::GetCurrentTime().GetTime();
+    statistics.trayNotifyTime = GetTickCount64();
     UINT uMsg = (UINT)lParam;
 
     switch (uMsg)
@@ -2677,13 +2725,15 @@ LRESULT CmainDlg::onTrayNotify(WPARAM wParam, LPARAM lParam)
         }
         break;
     case WM_RBUTTONUP:
-        MainPopupMenu();
+        if (!g_bClosingApp) {
+            MainPopupMenu();
+        }
         break;
     }
     return TRUE;
 }
 
-void CmainDlg::MainPopupMenu(bool isMenuButton)
+void MainDlg::MainPopupMenu(bool isMenuButton)
 {
     CString str;
     CPoint point;
@@ -2845,7 +2895,7 @@ void CmainDlg::MainPopupMenu(bool isMenuButton)
     PostMessage(WM_NULL, 0, 0);
 }
 
-LRESULT CmainDlg::onCreateRingingDlg(WPARAM wParam, LPARAM lParam)
+LRESULT MainDlg::onCreateRingingDlg(WPARAM wParam, LPARAM lParam)
 {
     pjsua_call_id call_id = wParam;
     pjsua_call_info call_info;
@@ -2863,53 +2913,58 @@ LRESULT CmainDlg::onCreateRingingDlg(WPARAM wParam, LPARAM lParam)
         return  0;
     }
 
-    user_data->CS.Lock();
-
-    RinginDlg* ringinDlg = new RinginDlg(this, call_info.rem_vid_cnt);
-    ringinDlg->SetCallId(call_info.id);
-
     SIPURI sipuri;
+    CString str;
+    ParseCallSIPURI(&call_info, user_data, sipuri);
+
+    user_data->CS.Lock();
 
     CString name = user_data->name;
 
-    ringinDlg->GetDlgItem(IDC_CALLER_NAME)->SetWindowText(name);
-    ringinDlg->GetDlgItem(IDC_RINGIN_NAME_BLIND)->SetWindowText(name);
-
-    CString str;
-    ParseCallSIPURI(&call_info, user_data, sipuri);
-    CString info = (!sipuri.user.IsEmpty() ? sipuri.user + _T("@") : _T("")) + sipuri.domain;
-    if (!sipuri.name.IsEmpty() && sipuri.name != name) {
-        info = sipuri.name + _T(" <") + info + _T(">");
-    }
-    str.AppendFormat(_T("%s\r\n"), info);
-    if (!user_data->userAgent.IsEmpty()) {
-        str.AppendFormat(_T("%s\r\n"), user_data->userAgent);
-    }
-    str.Append(_T("\r\n"));
-    info = MSIP::PjToStr(&call_info.local_info, TRUE);
-    MSIP::ParseSIPURI(info, sipuri);
-    info = (!sipuri.user.IsEmpty() ? sipuri.user + _T("@") : _T("")) + sipuri.domain;
-    str.AppendFormat(_T("%s: %s\r\n"), Translate(_T("To")), info);
-
-    if (!user_data->diversion.IsEmpty()) {
-        str.AppendFormat(_T("%s: %s\r\n"), Translate(_T("Diversion")), user_data->diversion);
-    }
-    if (str == name) {
-        str.Empty();
-    }
-    if (!str.IsEmpty()) {
-        ringinDlg->GetDlgItem(IDC_CALLER_ADDR)->SetWindowText(str);
+    RinginDlg* ringinDlg = new RinginDlg(this, call_info.rem_vid_cnt);
+    if (!ringinDlg->GetSafeHwnd()) {
+        AfxMessageBox(errorStrCreateWindow + L": IncomingCall");
+        delete ringinDlg;
+        ringinDlg = nullptr;
     }
     else {
-        ringinDlg->GetDlgItem(IDC_CALLER_ADDR)->EnableWindow(FALSE);
-    }
+        ringinDlg->SetCallId(call_info.id);
+        ringinDlg->GetDlgItem(IDC_CALLER_NAME)->SetWindowText(name);
+        ringinDlg->GetDlgItem(IDC_RINGIN_NAME_BLIND)->SetWindowText(name);
+        CString info = (!sipuri.user.IsEmpty() ? sipuri.user + _T("@") : _T("")) + sipuri.domain;
+        if (!sipuri.name.IsEmpty() && sipuri.name != name) {
+            info = sipuri.name + _T(" <") + info + _T(">");
+        }
+        str.AppendFormat(_T("%s\r\n"), info);
+        if (!user_data->userAgent.IsEmpty()) {
+            str.AppendFormat(_T("%s\r\n"), user_data->userAgent);
+        }
+        str.Append(_T("\r\n"));
+        info = MSIP::PjToStr(&call_info.local_info, TRUE);
+        SIPURI sipuriLocal;
+        MSIP::ParseSIPURI(info, sipuriLocal);
+        info = (!sipuriLocal.user.IsEmpty() ? sipuriLocal.user + _T("@") : _T("")) + sipuriLocal.domain;
+        str.AppendFormat(_T("%s: %s\r\n"), Translate(_T("To")), info);
 
-    ringinDlgs.Add(ringinDlg);
+        if (!user_data->diversion.IsEmpty()) {
+            str.AppendFormat(_T("%s: %s\r\n"), Translate(_T("Diversion")), user_data->diversion);
+        }
+        if (str == name) {
+            str.Empty();
+        }
+        if (!str.IsEmpty()) {
+            ringinDlg->GetDlgItem(IDC_CALLER_ADDR)->SetWindowText(str);
+        }
+        else {
+            ringinDlg->GetDlgItem(IDC_CALLER_ADDR)->EnableWindow(FALSE);
+        }
+        ringinDlgs.Add(ringinDlg);
+    }
     if (name == sipuri.user) {
         str = sipuri.user;
     }
     else {
-        str.Format(_T("%s – %s"), name, sipuri.user);
+        str.Format(_T("%s \x2013 %s"), name, sipuri.user);
     }
     if (!accountSettings.bringToFrontOnIncoming) {
         if (GetForegroundWindow()->GetTopLevelParent() != this) {
@@ -2920,13 +2975,13 @@ LRESULT CmainDlg::onCreateRingingDlg(WPARAM wParam, LPARAM lParam)
     return 0;
 }
 
-LRESULT CmainDlg::onRefreshLevels(WPARAM wParam, LPARAM lParam)
+LRESULT MainDlg::onRefreshLevels(WPARAM wParam, LPARAM lParam)
 {
     pageDialer->RefreshLevels();
     return 0;
 }
 
-LRESULT CmainDlg::onPager(WPARAM wParam, LPARAM lParam)
+LRESULT MainDlg::onPager(WPARAM wParam, LPARAM lParam)
 {
     CString* number = (CString*)wParam;
     CString* message = (CString*)lParam;
@@ -2936,7 +2991,7 @@ LRESULT CmainDlg::onPager(WPARAM wParam, LPARAM lParam)
     return 0;
 }
 
-void CmainDlg::MessagesIncoming(CString * number, CString * message, CTime * pTime)
+void MainDlg::MessagesIncoming(CString * number, CString * message, CTime * pTime)
 {
     bool doNotShowMessagesWindow = !mainDlg->IsWindowVisible();
     if (doNotShowMessagesWindow) {
@@ -2952,7 +3007,7 @@ void CmainDlg::MessagesIncoming(CString * number, CString * message, CTime * pTi
     }
 }
 
-LRESULT CmainDlg::onPagerStatus(WPARAM wParam, LPARAM lParam)
+LRESULT MainDlg::onPagerStatus(WPARAM wParam, LPARAM lParam)
 {
     CString* number = (CString*)wParam;
     CString* message = (CString*)lParam;
@@ -2968,10 +3023,10 @@ LRESULT CmainDlg::onPagerStatus(WPARAM wParam, LPARAM lParam)
     return 0;
 }
 
-void CmainDlg::OnTimerNetworkChange()
+void MainDlg::OnTimerNetworkChange()
 {
     statistics.winNetworkChanged++;
-    statistics.winNetworkChangedTime = CTime::GetCurrentTime().GetTime();
+    statistics.winNetworkChangedTime = GetTickCount64();
     if (!is_pjsua_running()) {
         return;
     }
@@ -2998,63 +3053,80 @@ void CmainDlg::OnTimerNetworkChange()
         auto status = pjsua_handle_ip_change(&param);
         if (status == PJ_SUCCESS) {
             statistics.winNetworkChanged3++;
-            statistics.winNetworkChangedTimeSuccess = CTime::GetCurrentTime().GetTime();
+            statistics.winNetworkChangedTimeSuccess = GetTickCount64();
             pjsua_acc_id ids[PJSUA_MAX_ACC];
             unsigned count = PJSUA_MAX_ACC;
             if (pjsua_enum_accs(ids, &count) == PJ_SUCCESS) {
                 for (unsigned i = 0; i < count; i++) {
-                    pj_pool_t* tmp_pool = pjsua_pool_create("msip_ipch", 256, 256);
-                    if (!tmp_pool) continue;
-                    pjsua_acc_config acc_cfg;
-                    pjsua_acc_config_default(&acc_cfg);
-                    if (pjsua_acc_get_config(ids[i], tmp_pool, &acc_cfg) == PJ_SUCCESS) {
-                        if (acc_cfg.rtp_cfg.public_addr.slen > 0) {
-                            // update public address for account
-                            Account accountTmp;
-                            accountTmp.publicAddr = MSIP::PjToStr(&acc_cfg.rtp_cfg.public_addr);
-                            CStringA str = CStringA(get_public_addr(&accountTmp));
-                            pj_str_t new_pub_addr = pj_str((char*)str.GetString());
-                            if (pj_strcmp(&acc_cfg.rtp_cfg.public_addr, &new_pub_addr) != 0) {
-                                pj_strdup(tmp_pool, &acc_cfg.rtp_cfg.public_addr, &new_pub_addr);
+                    pjsua_acc_info info;
+                    if (pjsua_acc_get_info(ids[i], &info) == PJ_SUCCESS) {
+                        pj_pool_t* tmp_pool = pjsua_pool_create("msip_ipch", 512, 256);
+                        if (!tmp_pool) continue;
+                        pjsua_acc_config acc_cfg;
+                        pjsua_acc_config_default(&acc_cfg);
+                        if (pjsua_acc_get_config(ids[i], tmp_pool, &acc_cfg) == PJ_SUCCESS) {
+                            bool changed = false;
+                            unsigned int keepAlive = 0;
+                            bool updateContact = !acc_cfg.allow_contact_rewrite && info.has_registration;
+                            if (acc_cfg.ka_interval && updateContact) {
+                                //temporarily disable keep alive to avoid crash in pjsua_acc_update_contact_on_ip_change(keep_alive_timer_cb)
+                                keepAlive = acc_cfg.ka_interval;
+                                acc_cfg.ka_interval = 0;
+                                changed = true;
+                            }
+                            if (acc_cfg.rtp_cfg.public_addr.slen > 0) {
+                                // update public address for account
+                                Account accountTmp;
+                                accountTmp.publicAddr = MSIP::PjToStr(&acc_cfg.rtp_cfg.public_addr);
+                                CStringA str = CStringA(get_public_addr(&accountTmp));
+                                pj_str_t new_pub_addr = pj_str((char*)str.GetString());
+                                if (pj_strcmp(&acc_cfg.rtp_cfg.public_addr, &new_pub_addr) != 0) {
+                                    pj_strdup(tmp_pool, &acc_cfg.rtp_cfg.public_addr, &new_pub_addr);
+                                    changed = true;
+                                }
+                            }
+                            if (changed) {
                                 pjsua_acc_modify(ids[i], &acc_cfg);
                             }
+                            if (updateContact) {
+                                // re-register even if allow_contact_rewrite is disabled
+                                PJSUA_LOCK();
+                                pjsua_acc_update_contact_on_ip_change(&pjsua_var.acc[ids[i]]);
+                                PJSUA_UNLOCK();
+                                if (keepAlive) {
+                                    // restore keep alive
+                                    acc_cfg.ka_interval = keepAlive;
+                                    pjsua_acc_modify(ids[i], &acc_cfg);
+                                }
+                            }
                         }
-                    }
-                    pj_pool_release(tmp_pool);
-                    if (!acc_cfg.allow_contact_rewrite) {
-                        // re-register even if allow_contact_rewrite is disabled
-                        pjsua_acc_info info;
-                        pjsua_acc_get_info(ids[i], &info);
-                        if (info.has_registration) {
-                            pjsua_acc_update_contact_on_ip_change(&pjsua_var.acc[ids[i]]);
-                        }
+                        pj_pool_release(tmp_pool);
                     }
                 }
             }
         }
         else {
-            // !! restart pjsip if we got here?
             statistics.winNetworkChanged4++;
-            statistics.winNetworkChangedTimeError = CTime::GetCurrentTime().GetTime();
+            statistics.winNetworkChangedTimeError = GetTickCount64();
             statistics.winNetworkChanged4Error = status;
         }
     }
 }
 
-LRESULT CmainDlg::OnRestart(WPARAM wParam, LPARAM lParam)
+LRESULT MainDlg::OnRestart(WPARAM wParam, LPARAM lParam)
 {
     OnClose();
     ShellExecute(NULL, NULL, accountSettings.exeFile, NULL, NULL, SW_SHOWDEFAULT);
     return TRUE;
 }
 
-LRESULT CmainDlg::OnRecreate(WPARAM wParam, LPARAM lParam)
+LRESULT MainDlg::OnRecreate(WPARAM wParam, LPARAM lParam)
 {
     if (!m_created) {
-        statistics.postRecreateTimeCancel = CTime::GetCurrentTime().GetTime();
+        statistics.postRecreateTimeCancel = GetTickCount64();
     }
     else {
-        statistics.postRecreateTimeOk = CTime::GetCurrentTime().GetTime();
+        statistics.postRecreateTimeOk = GetTickCount64();
         PJCreate();
         OnAccountChanged();
         PJAccountAdd();
@@ -3062,16 +3134,16 @@ LRESULT CmainDlg::OnRecreate(WPARAM wParam, LPARAM lParam)
     return 0;
 }
 
-UINT CmainDlg::OnPowerBroadcast(UINT nPowerEvent, LPARAM nEventData)
+UINT MainDlg::OnPowerBroadcast(UINT nPowerEvent, LPARAM nEventData)
 {
     if (nPowerEvent == PBT_APMRESUMEAUTOMATIC) {
         statistics.winPowerBroadcastResume++;
-        statistics.winPowerBroadcastResumeTime = CTime::GetCurrentTime().GetTime();
+        statistics.winPowerBroadcastResumeTime = GetTickCount64();
         PostMessage(UM_RECREATE, 0, 0);  // Callbacks must be processed before a new session starts
     }
     else if (nPowerEvent == PBT_APMSUSPEND) {
         statistics.winPowerBroadcastSuspend++;
-        statistics.winPowerBroadcastSuspendTime = CTime::GetCurrentTime().GetTime();
+        statistics.winPowerBroadcastSuspendTime = GetTickCount64();
         if (is_pjsua_running()) {
             PJ_LOG(3, (THIS_FILENAME, "WM_POWERBROADCAST received"));
             PJDestroy();
@@ -3080,7 +3152,7 @@ UINT CmainDlg::OnPowerBroadcast(UINT nPowerEvent, LPARAM nEventData)
     return TRUE;
 }
 
-LRESULT CmainDlg::OnNetworkChange(WPARAM wParam, LPARAM lParam)
+LRESULT MainDlg::OnNetworkChange(WPARAM wParam, LPARAM lParam)
 {
     KillTimer(IDT_TIMER_NETWORK_CHANGED);
     if (is_pjsua_running()) {
@@ -3090,7 +3162,7 @@ LRESULT CmainDlg::OnNetworkChange(WPARAM wParam, LPARAM lParam)
     return 0;
 }
 
-BOOL CmainDlg::OnDeviceChange(UINT nEventType, DWORD_PTR dwData)
+BOOL MainDlg::OnDeviceChange(UINT nEventType, DWORD_PTR dwData)
 {
     if (nEventType == DBT_DEVNODES_CHANGED) {
         KillTimer(IDT_TIMER_SWITCH_DEVICES);
@@ -3102,7 +3174,7 @@ BOOL CmainDlg::OnDeviceChange(UINT nEventType, DWORD_PTR dwData)
     return TRUE;
 }
 
-void CmainDlg::OnSessionChange(UINT nSessionState, UINT nId)
+void MainDlg::OnSessionChange(UINT nSessionState, UINT nId)
 {
     if (nSessionState == WTS_REMOTE_CONNECT || nSessionState == WTS_CONSOLE_CONNECT) {
         KillTimer(IDT_TIMER_SWITCH_DEVICES);
@@ -3113,10 +3185,15 @@ void CmainDlg::OnSessionChange(UINT nSessionState, UINT nId)
     }
 }
 
-LRESULT CmainDlg::OnAccount(WPARAM wParam, LPARAM lParam)
+LRESULT MainDlg::OnAccount(WPARAM wParam, LPARAM lParam)
 {
     if (!accountDlg) {
         accountDlg = new AccountDlg(this);
+        if (accountDlg && !accountDlg->GetSafeHwnd()) {
+            AfxMessageBox(errorStrCreateWindow + L": Account");
+            delete accountDlg;
+            accountDlg = nullptr;
+        }
     }
     else {
         accountDlg->SetForegroundWindow();
@@ -3135,11 +3212,11 @@ LRESULT CmainDlg::OnAccount(WPARAM wParam, LPARAM lParam)
     return 0;
 }
 
-void CmainDlg::OnTimerProgress()
+void MainDlg::OnTimerProgress()
 {
 }
 
-void CmainDlg::OnTimerCall()
+void MainDlg::OnTimerCall()
 {
     pjsua_call_id call_id;
     int duration = messagesDlg->GetCallDuration(&call_id);
@@ -3199,7 +3276,7 @@ void CmainDlg::OnTimerCall()
     }
 }
 
-void CmainDlg::OnTimerVersion()
+void MainDlg::OnTimerVersion()
 {
     CString title;
     CString message;
@@ -3215,7 +3292,7 @@ void CmainDlg::OnTimerVersion()
     BaloonPopup(title, message, NIIF_INFO, MSIP_BALOON_WEBSITE);
 }
 
-void CmainDlg::OnTimer(UINT_PTR TimerVal)
+void MainDlg::OnTimer(UINT_PTR TimerVal)
 {
     if (TimerVal == IDT_TIMER_AUTOANSWER) {
         KillTimer(IDT_TIMER_AUTOANSWER);
@@ -3239,7 +3316,7 @@ void CmainDlg::OnTimer(UINT_PTR TimerVal)
         KillTimer(IDT_TIMER_SWITCH_DEVICES);
         if (is_pjsua_running()) {
             statistics.winAudioChanged++;
-            statistics.winAudioChangedTime = CTime::GetCurrentTime().GetTime();
+            statistics.winAudioChangedTime = GetTickCount64();
             PJ_LOG(3, (THIS_FILENAME, "Execute refresh devices"));
             bool is_active = msip_snd_is_active();
             bool is_ring;
@@ -3319,10 +3396,10 @@ void CmainDlg::OnTimer(UINT_PTR TimerVal)
                                                 }
 }
 
-void CmainDlg::PJCreate()
+void MainDlg::PJCreate()
 {
     while (!is_pjsua_running()) {
-        statistics.pjCreateTime = CTime::GetCurrentTime().GetTime();
+        statistics.pjCreateTime = GetTickCount64();
         PJCreateRaw();
         if (is_pjsua_running()) {
             break;
@@ -3341,9 +3418,68 @@ void CmainDlg::PJCreate()
     }
 }
 
-void CmainDlg::PJCreateRaw()
+HRESULT CALLBACK TaskDialogCameraCallback(
+    HWND hwnd,
+    UINT msg,
+    WPARAM wParam,
+    LPARAM lParam,
+    LONG_PTR lpRefData)
 {
-    player_eof_data = nullptr;
+    if (msg == TDN_HYPERLINK_CLICKED) {
+        MSIP::OpenURL(_T(_GLOBAL_MENU_DOWNLOADS), hwnd);
+    }
+    return S_OK;
+}
+
+void MainDlg::PJCreateRaw()
+{
+#ifdef _GLOBAL_VIDEO
+    int i = 0;
+    while (true) {
+        if (!MSIP::IsCameraAccessAllowed()) {
+            if (!i) {
+                ShellExecuteW(
+                    NULL,
+                    L"open",
+                    L"ms-settings:privacy-webcam",
+                    NULL,
+                    NULL,
+                    SW_SHOWNORMAL
+                );
+            }
+            i++;
+
+            CString str;
+            str.Append(Translate(L"This version of MicroSIP requires camera access."));
+            str.Append(L"\r\n\r\n");
+            str.Append(Translate(L"To continue, enable camera access for desktop apps in Windows Settings."));
+            str.Append(L"\r\n\r\n");
+            str.Append(Translate(L"If you prefer not to enable camera access, you can download <a>MicroSIP Lite</a>, which does not support video calls and does not require camera access."));
+            BOOL checked = FALSE;
+            TASKDIALOGCONFIG config = {};
+            config.cbSize = sizeof(config);
+            config.hwndParent = GetSafeHwnd();
+            config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_ENABLE_HYPERLINKS;
+            config.dwCommonButtons = TDCBF_RETRY_BUTTON | TDCBF_CANCEL_BUTTON;
+            config.pszWindowTitle = _T(_GLOBAL_NAME_NICE);
+            config.pszMainInstruction = Translate(L"Camera access is disabled.");
+            config.pszContent = str;
+            config.pszMainIcon = TD_WARNING_ICON;
+            config.pfCallback = TaskDialogCameraCallback;
+            int button = 0;
+            HRESULT hr = TaskDialogIndirect(&config, &button, NULL, &checked);
+            if (hr == S_OK) {
+                if (button == IDRETRY) {
+                    continue;
+                }
+            }
+            exit(0);
+        }
+        break;
+    }
+#endif
+
+    playerId = PJSUA_INVALID_ID;
     autoAnswerTimerCallId = PJSUA_INVALID_ID;
     autoAnswerPlayCallId = PJSUA_INVALID_ID;
     forwardingTimerCallId = PJSUA_INVALID_ID;
@@ -3401,16 +3537,13 @@ void CmainDlg::PJCreateRaw()
     pjsua_config_default(&ua_cfg);
     pjsua_media_config_default(&media_cfg);
 
-    char* ua_cfg_user_agent;
     if (accountSettings.userAgent.IsEmpty()) {
         CString userAgent;
         userAgent.Format(_T("%s/%s"), _T(_GLOBAL_NAME_VISIBLE), _T(_GLOBAL_VERSION));
-        ua_cfg_user_agent = MSIP::WideCharToPjStr(userAgent);
-        pj_strset2(&ua_cfg.user_agent, ua_cfg_user_agent);
+        ua_cfg.user_agent = MSIP::StrToPjStr(userAgent);
     }
     else {
-        ua_cfg_user_agent = MSIP::WideCharToPjStr(accountSettings.userAgent);
-        pj_strset2(&ua_cfg.user_agent, ua_cfg_user_agent);
+        ua_cfg.user_agent = MSIP::StrToPjStr(accountSettings.userAgent);
     }
 
     ua_cfg.cb.on_reg_started2 = &on_reg_started2;
@@ -3438,14 +3571,9 @@ void CmainDlg::PJCreateRaw()
 
     ua_cfg.srtp_secure_signaling = 0;
 
-    /*
-    TODO: accountSettings.account: public_addr
-    */
-
     if (accountSettings.enableSTUN && !accountSettings.stun.IsEmpty()) {
         int pos = 0;
-        int i = 0;
-        while (i < 8) {
+        for (int i = 0; i < 8; ++i) {
             CString resToken = accountSettings.stun.Tokenize(_T(";,"), pos);
             if (pos == -1) {
                 break;
@@ -3453,14 +3581,27 @@ void CmainDlg::PJCreateRaw()
             resToken.Trim();
             if (!resToken.IsEmpty()) {
                 ua_cfg.stun_srv[i] = MSIP::StrToPjStr(resToken);
-                i++;
+                ua_cfg.stun_srv_cnt++;
             }
         }
-        ua_cfg.stun_srv_cnt = i;
+    }
+
+    if (accountSettings.dnsSrv && !accountSettings.dnsSrvNs.IsEmpty()) {
+        int pos = 0;
+        for (int i = 0; i < 4; ++i) {
+            CString resToken = accountSettings.dnsSrvNs.Tokenize(_T(";,"), pos);
+            if (pos == -1) {
+                break;
+            }
+            resToken.Trim();
+            if (!resToken.IsEmpty()) {
+                ua_cfg.nameserver[i] = MSIP::StrToPjStr(resToken);
+                ua_cfg.nameserver_count++;
+            }
+        }
     }
 
     media_cfg.enable_ice = PJ_FALSE;
-
     media_cfg.no_vad = accountSettings.vad ? PJ_FALSE : PJ_TRUE;
     media_cfg.ec_tail_len = accountSettings.ec && !accountSettings.opusStereo ? 20 : 0;
 
@@ -3501,23 +3642,6 @@ void CmainDlg::PJCreateRaw()
         media_cfg.channel_count = maxChannelCount;
     }
 
-    if (accountSettings.dnsSrv && !accountSettings.dnsSrvNs.IsEmpty()) {
-        int pos = 0;
-        int i = 0;
-        while (i < 4) {
-            CString resToken = accountSettings.dnsSrvNs.Tokenize(_T(";,"), pos);
-            if (pos == -1) {
-                break;
-            }
-            resToken.Trim();
-            if (!resToken.IsEmpty()) {
-                ua_cfg.nameserver[i] = MSIP::StrToPjStr(resToken);
-                i++;
-            }
-        }
-        ua_cfg.nameserver_count = i;
-    }
-
     // Initialize pjsua
     if (accountSettings.enableLog) {
         if (::PathFileExists(accountSettings.logFile)) {
@@ -3528,17 +3652,21 @@ void CmainDlg::PJCreateRaw()
         pjsua_logging_config log_cfg;
         pjsua_logging_config_default(&log_cfg);
         log_cfg.decor |= PJ_LOG_HAS_CR;
-        char* buf = MSIP::WideCharToPjStr(accountSettings.logFile);
-        log_cfg.log_filename = pj_str(buf);
-
+        log_cfg.log_filename = MSIP::StrToPjStr(accountSettings.logFile);
         status = pjsua_init(&ua_cfg, &log_cfg, &media_cfg);
-        free(buf);
+        free(log_cfg.log_filename.ptr);
     }
     else {
         status = pjsua_init(&ua_cfg, NULL, &media_cfg);
     }
 
-    free(ua_cfg_user_agent);
+    free(ua_cfg.user_agent.ptr);
+    for (int i = 0; i < ua_cfg.stun_srv_cnt; ++i) {
+        free(ua_cfg.stun_srv[i].ptr);
+    }
+    for (int i = 0; i < ua_cfg.nameserver_count; ++i) {
+        free(ua_cfg.nameserver[i].ptr);
+    }
 
     if (status != PJ_SUCCESS) {
         pjsua_destroy();
@@ -3653,7 +3781,7 @@ void CmainDlg::PJCreateRaw()
     }
 }
 
-void CmainDlg::PJAudioCodecs()
+void MainDlg::PJAudioCodecs()
 {
     if (!is_pjsua_running()) {
         return;
@@ -3689,6 +3817,7 @@ void CmainDlg::PJAudioCodecs()
                 audioCodecList.RemoveAt(posKey);
                 audioCodecList.RemoveAt(posValue);
             }
+            free(codec_id.ptr);
         };
 
         int curPos = 0;
@@ -3717,6 +3846,7 @@ void CmainDlg::PJAudioCodecs()
                     }
                     pjsua_codec_set_priority(&codec_id, i);
                 }
+                free(codec_id.ptr);
             }
             resToken = accountSettings.audioCodecs.Tokenize(_T(" "), curPos);
             i--;
@@ -3725,7 +3855,7 @@ void CmainDlg::PJAudioCodecs()
 }
 
 #ifdef _GLOBAL_VIDEO
-void CmainDlg::PJVideoCodecs()
+void MainDlg::PJVideoCodecs()
 {
     if (!is_pjsua_running()) {
         return;
@@ -3736,6 +3866,7 @@ void CmainDlg::PJVideoCodecs()
     {
         pj_str_t codec_id = MSIP::StrToPjStr(accountSettings.videoCodec);
         pjsua_vid_codec_set_priority(&codec_id, 255);
+        free(codec_id.ptr);
     }
     int bitrate;
     if (!accountSettings.videoH264) {
@@ -3798,7 +3929,7 @@ void CmainDlg::PJVideoCodecs()
 }
 #endif
 
-void CmainDlg::UpdateSoundDevicesIds()
+void MainDlg::UpdateSoundDevicesIds()
 {
     msip_audio_input = -1;
     msip_audio_output = -2;
@@ -3825,12 +3956,12 @@ void CmainDlg::UpdateSoundDevicesIds()
     }
 }
 
-void CmainDlg::PJDestroy(bool exit)
+void MainDlg::PJDestroy(bool exit)
 {
     if (!is_pjsua_running()) {
         return;
     }
-    statistics.pjDestroyTime = CTime::GetCurrentTime().GetTime();
+    statistics.pjDestroyTime = GetTickCount64();
     statistics.pjDestroyThreadId = GetCurrentThreadId();
 
     if (m_ipChangeHandle) {
@@ -3877,19 +4008,16 @@ void CmainDlg::PJDestroy(bool exit)
 
     PlayerStop();
 
-    if (player_eof_data) {
-        pj_pool_release(player_eof_data->pool);
-        player_eof_data = nullptr;
-    }
+    playerId = PJSUA_INVALID_ID;
 
     if (accountSettings.accountId) {
         PJAccountDelete(false, exit);
     }
 
     g_bRunning = false;
-    statistics.pjDestroyTime2 = CTime::GetCurrentTime().GetTime();
+    statistics.pjDestroyTime2 = GetTickCount64();
     pjsua_destroy();
-    statistics.pjDestroyTime3 = CTime::GetCurrentTime().GetTime();
+    statistics.pjDestroyTime3 = GetTickCount64();
 
     if (!exit) {
         InitUI();
@@ -3901,7 +4029,7 @@ void CmainDlg::PJDestroy(bool exit)
     transport_tls = -1;
 }
 
-void CmainDlg::PJAccountConfig(pjsua_acc_config * acc_cfg, Account * account)
+void MainDlg::PJAccountConfig(pjsua_acc_config * acc_cfg, Account * account)
 {
     bool isLocal = (account == &accountSettings.accountLocal);
     pjsua_acc_config_default(acc_cfg);
@@ -4017,7 +4145,7 @@ void CmainDlg::PJAccountConfig(pjsua_acc_config * acc_cfg, Account * account)
 /**
  * Add account is not exists.
  */
-void CmainDlg::PJAccountAdd()
+void MainDlg::PJAccountAdd()
 {
     if (!is_pjsua_running() || pjsua_acc_is_valid(account)) {
         return;
@@ -4035,7 +4163,7 @@ void CmainDlg::PJAccountAdd()
     PJAccountAddRaw();
 }
 
-void CmainDlg::PJAccountAddRaw()
+void MainDlg::PJAccountAddRaw()
 {
     CString str;
 
@@ -4090,6 +4218,10 @@ void CmainDlg::PJAccountAddRaw()
     }
     //--
     status = pjsua_acc_add(&acc_cfg, PJ_TRUE, &account);
+    free(acc_cfg.id.ptr);
+    if (acc_cfg.reg_uri.ptr) {
+        free(acc_cfg.reg_uri.ptr);
+    }
     if (status == PJ_SUCCESS) {
         ok = true;
         if (acc_cfg.register_on_acc_add == PJ_FALSE) {
@@ -4105,7 +4237,7 @@ void CmainDlg::PJAccountAddRaw()
     PublishStatus(true, acc_cfg.register_on_acc_add);
 }
 
-void CmainDlg::PJAccountAddLocal()
+void MainDlg::PJAccountAddLocal()
 {
     if (MACRO_ENABLE_LOCAL_ACCOUNT) {
         pj_status_t status;
@@ -4134,6 +4266,7 @@ void CmainDlg::PJAccountAddLocal()
         acc_cfg.id = MSIP::StrToPjStr(localURI);
         acc_cfg.priority--;
         pjsua_acc_add(&acc_cfg, PJ_TRUE, &account_local);
+        free(acc_cfg.id.ptr);
         acc_cfg.priority++;
     }
 }
@@ -4141,7 +4274,7 @@ void CmainDlg::PJAccountAddLocal()
 /**
  * Delete account if exists.
  */
-void CmainDlg::PJAccountDelete(bool deep, bool exit, CStringA code)
+void MainDlg::PJAccountDelete(bool deep, bool exit, CStringA code)
 {
     Unsubscribe();
     if (pjsua_acc_is_valid(account)) {
@@ -4151,7 +4284,7 @@ void CmainDlg::PJAccountDelete(bool deep, bool exit, CStringA code)
 
 }
 
-void CmainDlg::PJAccountDeleteLocal()
+void MainDlg::PJAccountDeleteLocal()
 {
     if (pjsua_acc_is_valid(account_local)) {
         pjsua_acc_del(account_local);
@@ -4159,7 +4292,7 @@ void CmainDlg::PJAccountDeleteLocal()
     }
 }
 
-void CmainDlg::OnTcnSelchangeTab(NMHDR * pNMHDR, LRESULT * pResult)
+void MainDlg::OnTcnSelchangeTab(NMHDR * pNMHDR, LRESULT * pResult)
 {
     int nTab = m_mainTab.GetCurSel();
     TC_ITEM tci;
@@ -4191,13 +4324,13 @@ void CmainDlg::OnTcnSelchangeTab(NMHDR * pNMHDR, LRESULT * pResult)
     *pResult = 0;
 }
 
-void CmainDlg::OnTcnSelchangingTab(NMHDR * pNMHDR, LRESULT * pResult)
+void MainDlg::OnTcnSelchangingTab(NMHDR * pNMHDR, LRESULT * pResult)
 {
     m_tabPrev = m_mainTab.GetCurSel();
     *pResult = FALSE;
 }
 
-void CmainDlg::TabFocusSet()
+void MainDlg::TabFocusSet()
 {
     int nTab = m_mainTab.GetCurSel();
     TC_ITEM tci;
@@ -4208,7 +4341,7 @@ void CmainDlg::TabFocusSet()
     }
 }
 
-void CmainDlg::UpdateWindowText(CString text, int icon, bool afterRegister)
+void MainDlg::UpdateWindowText(CString text, int icon, bool afterRegister)
 {
     if (text.IsEmpty() && is_pjsua_running() && messagesDlg->GetCallsCount()) {
         return;
@@ -4362,7 +4495,7 @@ void CmainDlg::UpdateWindowText(CString text, int icon, bool afterRegister)
     }
 }
 
-void CmainDlg::PublishStatus(bool online, bool init)
+void MainDlg::PublishStatus(bool online, bool init)
 {
     if (!is_pjsua_running()) {
         return;
@@ -4407,7 +4540,7 @@ void CmainDlg::PublishStatus(bool online, bool init)
     }
 }
 
-BOOL CmainDlg::OnCopyData(CWnd * pWnd, COPYDATASTRUCT * pCopyDataStruct)
+BOOL MainDlg::OnCopyData(CWnd * pWnd, COPYDATASTRUCT * pCopyDataStruct)
 {
     BOOL res = TRUE;
     if (is_pjsua_running()) {
@@ -4427,7 +4560,7 @@ BOOL CmainDlg::OnCopyData(CWnd * pWnd, COPYDATASTRUCT * pCopyDataStruct)
     return res;
 }
 
-LRESULT CmainDlg::onCommandLine(WPARAM wParam, LPARAM lParam)
+LRESULT MainDlg::onCommandLine(WPARAM wParam, LPARAM lParam)
 {
     CString* str = (CString*)lParam;
     CommandLine(*str);
@@ -4435,7 +4568,7 @@ LRESULT CmainDlg::onCommandLine(WPARAM wParam, LPARAM lParam)
     return 0;
 }
 
-bool CmainDlg::CommandLine(CString params) {
+bool MainDlg::CommandLine(CString params) {
     bool activate = false;
     params.Trim();
     if (params.GetAt(0) == '"' && params.GetAt(params.GetLength() - 1) == '"') {
@@ -4499,7 +4632,7 @@ bool CmainDlg::CommandLine(CString params) {
     return activate;
 }
 
-void CmainDlg::PostRunCmd(const CString & cmdLine, const CString & addParams, bool noWait)
+void MainDlg::PostRunCmd(const CString & cmdLine, const CString & addParams, bool noWait)
 {
     auto data = std::make_unique<RunCmdData>(
         RunCmdData{ cmdLine, addParams, noWait });
@@ -4511,7 +4644,7 @@ void CmainDlg::PostRunCmd(const CString & cmdLine, const CString & addParams, bo
     }
 }
 
-LRESULT CmainDlg::OnRunCmd(WPARAM, LPARAM lParam)
+LRESULT MainDlg::OnRunCmd(WPARAM, LPARAM lParam)
 {
     std::unique_ptr<RunCmdData> data(
         reinterpret_cast<RunCmdData*>(lParam));
@@ -4520,7 +4653,19 @@ LRESULT CmainDlg::OnRunCmd(WPARAM, LPARAM lParam)
     return 0;
 }
 
-bool CmainDlg::GotoTabLParam(LPARAM lParam) {
+LRESULT MainDlg::OnWorkerError(WPARAM wParam, LPARAM lParam)
+{
+    if (g_bRunning) {
+        g_bRunning = false;
+        g_bClosingApp = true;
+        CStringA* strA = (CStringA*)lParam;
+        AfxMessageBox(CA2T(strA->GetBuffer(), CP_UTF8), MB_ICONERROR);
+        exit(EXIT_FAILURE);
+    }
+    return 0;
+}
+
+bool MainDlg::GotoTabLParam(LPARAM lParam) {
     for (int i = 0; i < m_mainTab.GetItemCount(); i++) {
         TC_ITEM tci;
         tci.mask = TCIF_PARAM;
@@ -4531,7 +4676,7 @@ bool CmainDlg::GotoTabLParam(LPARAM lParam) {
     return false;
 }
 
-bool CmainDlg::GotoTab(int i) {
+bool MainDlg::GotoTab(int i) {
     int nTab = m_mainTab.GetCurSel();
     if (i < 0) {
         int max = m_mainTab.GetItemCount() - 1;
@@ -4559,10 +4704,10 @@ bool CmainDlg::GotoTab(int i) {
     return false;
 }
 
-void CmainDlg::ProcessCommand(CString str) {
+void MainDlg::ProcessCommand(CString str) {
 }
 
-void CmainDlg::DialNumberFromCommandLine(CString params) {
+void MainDlg::DialNumberFromCommandLine(CString params) {
     pjsua_acc_info info;
     if (params.Mid(0, 4).CompareNoCase(_T("tel:")) == 0 || params.Mid(0, 4).CompareNoCase(_T("sip:")) == 0) {
         params = params.Mid(4);
@@ -4687,7 +4832,7 @@ void CmainDlg::DialNumberFromCommandLine(CString params) {
         }
 }
 
-void CmainDlg::DialNumber(CString params)
+void MainDlg::DialNumber(CString params)
 {
     CString number;
     CString message;
@@ -4715,7 +4860,7 @@ void CmainDlg::DialNumber(CString params)
     }
 }
 
-bool CmainDlg::MakeCall(CString number, bool hasVideo, bool fromCommandLine, bool noTransform, CString name)
+bool MainDlg::MakeCall(CString number, bool hasVideo, bool fromCommandLine, bool noTransform, CString name)
 {
     if (accountSettings.singleMode && mainDlg->messagesDlg->GetCallsCount()) {
         GotoTab(0);
@@ -4742,14 +4887,14 @@ bool CmainDlg::MakeCall(CString number, bool hasVideo, bool fromCommandLine, boo
     return false;
 }
 
-void CmainDlg::Redial()
+void MainDlg::Redial()
 {
     if (!accountSettings.lastCallNumber.IsEmpty()) {
         MakeCall(accountSettings.lastCallNumber, accountSettings.lastCallHasVideo, false, true);
     }
 }
 
-bool CmainDlg::MessagesOpen(CString number, bool forCall, bool noTransform, CString name)
+bool MainDlg::MessagesOpen(CString number, bool forCall, bool noTransform, CString name)
 {
     CString commands;
     CString address = FormatNumber(number, &commands, noTransform);
@@ -4771,7 +4916,7 @@ bool CmainDlg::MessagesOpen(CString number, bool forCall, bool noTransform, CStr
     return false;
 }
 
-bool CmainDlg::AutoAnswer(pjsua_call_id call_id, bool force)
+bool MainDlg::AutoAnswer(pjsua_call_id call_id, bool force)
 {
     bool allow = false;
     if (accountSettings.autoAnswerCalls == _T("all")) {
@@ -4809,7 +4954,7 @@ bool CmainDlg::AutoAnswer(pjsua_call_id call_id, bool force)
     return allow;
 }
 
-pjsua_call_id CmainDlg::CurrentCallId()
+pjsua_call_id MainDlg::CurrentCallId()
 {
     MessagesContact* messagesContact = messagesDlg->GetMessageContact();
     if (messagesContact) {
@@ -4818,7 +4963,7 @@ pjsua_call_id CmainDlg::CurrentCallId()
     return -1;
 }
 
-CString CmainDlg::GetNameForCall(SIPURI & sipuri, call_user_data * user_data, const CString & numberOriginal)
+CString MainDlg::GetNameForCall(SIPURI & sipuri, call_user_data * user_data, const CString & numberOriginal)
 {
     CString name;
     if (user_data) {
@@ -4857,7 +5002,7 @@ CString CmainDlg::GetNameForCall(SIPURI & sipuri, call_user_data * user_data, co
     return name;
 }
 
-void CmainDlg::ShortcutAction(Shortcut * shortcut, bool block, bool second)
+void MainDlg::ShortcutAction(Shortcut * shortcut, bool block, bool second)
 {
     pjsua_call_id current_call_id;
     CString params;
@@ -4918,7 +5063,7 @@ void CmainDlg::ShortcutAction(Shortcut * shortcut, bool block, bool second)
     }
 }
 
-void CmainDlg::ShortcutsRemoveAll()
+void MainDlg::ShortcutsRemoveAll()
 {
     for (int i = 0; i < shortcuts.GetCount(); i++) {
         Shortcut* shortcut = &shortcuts.GetAt(i);
@@ -4931,7 +5076,7 @@ void CmainDlg::ShortcutsRemoveAll()
     shortcuts.RemoveAll();
 }
 
-LRESULT CmainDlg::onPlayerPlay(WPARAM wParam, LPARAM lParam)
+LRESULT MainDlg::onPlayerPlay(WPARAM wParam, LPARAM lParam)
 {
     CString filename;
     BOOL noLoop;
@@ -4992,7 +5137,7 @@ LRESULT CmainDlg::onPlayerPlay(WPARAM wParam, LPARAM lParam)
     return 0;
 }
 
-LRESULT CmainDlg::onPlayerStop(WPARAM wParam, LPARAM lParam)
+LRESULT MainDlg::onPlayerStop(WPARAM wParam, LPARAM lParam)
 {
     PlayerStop();
     if (autoAnswerPlayCallId != PJSUA_INVALID_ID) {
@@ -5002,13 +5147,12 @@ LRESULT CmainDlg::onPlayerStop(WPARAM wParam, LPARAM lParam)
     return 0;
 }
 
-static PJ_DEF(pj_status_t) on_pjsua_wav_file_end_callback(pjmedia_port * media_port, void* args)
+static void on_pjsua_wav_file_end_callback(pjmedia_port * media_port, void* args)
 {
     mainDlg->PostMessage(UM_ON_PLAYER_STOP, 0, 0);
-    return -1;//Here it is important to return value other than PJ_SUCCESS
 }
 
-void CmainDlg::PlayerPlay(CString filename, bool noLoop, bool inCall, bool isAA)
+void MainDlg::PlayerPlay(CString filename, bool noLoop, bool inCall, bool isAA)
 {
     PlayerStop();
     bool stopCallback = false;
@@ -5018,14 +5162,9 @@ void CmainDlg::PlayerPlay(CString filename, bool noLoop, bool inCall, bool isAA)
         if (is_pjsua_running() && pjsua_player_create(&file, noLoop ? PJMEDIA_FILE_NO_LOOP : 0, &player_id) == PJ_SUCCESS) {
             pjmedia_port* player_media_port;
             if (pjsua_player_get_port(player_id, &player_media_port) == PJ_SUCCESS) {
-                if (!player_eof_data) {
-                    pj_pool_t* pool = pjsua_pool_create("microsip_eof_data", 512, 512);
-                    player_eof_data = PJ_POOL_ZALLOC_T(pool, struct player_eof_data);
-                    player_eof_data->pool = pool;
-                }
-                player_eof_data->player_id = player_id;
+                playerId = player_id;
                 if (noLoop) {
-                    if (pjmedia_wav_player_set_eof_cb(player_media_port, player_eof_data, &on_pjsua_wav_file_end_callback) == PJ_SUCCESS) {
+                    if (pjmedia_wav_player_set_eof_cb2(player_media_port, 0, &on_pjsua_wav_file_end_callback) == PJ_SUCCESS) {
                         stopCallback = true;
                     }
                 }
@@ -5038,7 +5177,7 @@ void CmainDlg::PlayerPlay(CString filename, bool noLoop, bool inCall, bool isAA)
                 }
                 pjsua_conf_port_id conf_port_id = pjsua_player_get_conf_port(player_id);
                 if (inCall) {
-                    pjsua_conf_adjust_rx_level(conf_port_id, 0.4);
+                    pjsua_conf_adjust_rx_level(conf_port_id, (float)accountSettings.volumeOutput / 100);
                 }
                 else {
                     pjsua_conf_adjust_rx_level(conf_port_id, (float)accountSettings.volumeRing / 100);
@@ -5053,21 +5192,21 @@ void CmainDlg::PlayerPlay(CString filename, bool noLoop, bool inCall, bool isAA)
     }
 }
 
-void CmainDlg::PlayerStop()
+void MainDlg::PlayerStop()
 {
-    if (player_eof_data && player_eof_data->player_id != PJSUA_INVALID_ID) {
+    if (playerId != PJSUA_INVALID_ID) {
         if (is_pjsua_running()) {
-            pjsua_conf_disconnect(pjsua_player_get_conf_port(player_eof_data->player_id), 0);
-            pjsua_player_destroy(player_eof_data->player_id);
-            player_eof_data->player_id = PJSUA_INVALID_ID;
+            pjsua_conf_disconnect(pjsua_player_get_conf_port(playerId), 0);
+            pjsua_player_destroy(playerId);
+            playerId = PJSUA_INVALID_ID;
         }
         else {
-            player_eof_data->player_id = PJSUA_INVALID_ID;
+            playerId = PJSUA_INVALID_ID;
         }
     }
 }
 
-bool CmainDlg::CommandCallAnswer() {
+bool MainDlg::CommandCallAnswer() {
     if (ringinDlgs.GetCount()) {
         RinginDlg* ringinDlg = ringinDlgs.GetAt(0);
         mainDlg->PostMessage(UM_CALL_ANSWER, (WPARAM)ringinDlg->GetCallId(), (LPARAM)0);
@@ -5076,7 +5215,7 @@ bool CmainDlg::CommandCallAnswer() {
     return false;
 }
 
-bool CmainDlg::CommandCallReject()
+bool MainDlg::CommandCallReject()
 {
     if (ringinDlgs.GetCount()) {
         RinginDlg* ringinDlg = ringinDlgs.GetAt(ringinDlgs.GetCount() - 1);
@@ -5086,7 +5225,7 @@ bool CmainDlg::CommandCallReject()
     return false;
 }
 
-bool CmainDlg::CommandCallPickup(CString number)
+bool MainDlg::CommandCallPickup(CString number)
 {
     if (accountSettings.enableFeatureCodeCP && !accountSettings.featureCodeCP.IsEmpty()) {
         CString commands;
@@ -5103,7 +5242,7 @@ bool CmainDlg::CommandCallPickup(CString number)
     return false;
 }
 
-LRESULT CmainDlg::onShellHookMessage(WPARAM wParam, LPARAM lParam)
+LRESULT MainDlg::onShellHookMessage(WPARAM wParam, LPARAM lParam)
 {
     if (wParam == HSHELL_APPCOMMAND) {
         int nCmd = GET_APPCOMMAND_LPARAM(lParam);
@@ -5124,11 +5263,10 @@ LRESULT CmainDlg::onShellHookMessage(WPARAM wParam, LPARAM lParam)
                     messagesDlg->OnBnClickedEnd();
                 }
                 else {
-                    CButton* callButton = (CButton*)pageDialer->GetDlgItem(IDC_CALL);
                     WINDOWINFO wndInfo;
-                    callButton->GetWindowInfo(&wndInfo);
+                    pageDialer->m_ButtonCall.GetWindowInfo(&wndInfo);
                     bool isButtonVisisble = wndInfo.dwStyle & WS_VISIBLE;
-                    if (isButtonVisisble && callButton->IsWindowEnabled()) {
+                    if (isButtonVisisble && pageDialer->m_ButtonCall.IsWindowEnabled()) {
                         pageDialer->OnBnClickedCall();
                     }
                     else {
@@ -5144,7 +5282,7 @@ LRESULT CmainDlg::onShellHookMessage(WPARAM wParam, LPARAM lParam)
     return 0;
 }
 
-LRESULT CmainDlg::onCallAnswer(WPARAM wParam, LPARAM lParam)
+LRESULT MainDlg::onCallAnswer(WPARAM wParam, LPARAM lParam)
 {
     if (is_pjsua_running()) {
         pjsua_call_id call_id = wParam;
@@ -5160,6 +5298,7 @@ LRESULT CmainDlg::onCallAnswer(WPARAM wParam, LPARAM lParam)
                 }
                 pjsua_call_setting call_setting;
                 pjsua_call_setting_default(&call_setting);
+                call_setting.txt_cnt = 0;
 #ifdef _GLOBAL_VIDEO
                 if (lParam > 0 && !accountSettings.disableVideo) {
                     if (!mainDlg->CameraPermissions()) {
@@ -5195,7 +5334,7 @@ LRESULT CmainDlg::onCallAnswer(WPARAM wParam, LPARAM lParam)
                                     str = sipuri.user;
                                 }
                                 else {
-                                    str.Format(_T("%s – %s"), name, sipuri.user);
+                                    str.Format(_T("%s \x2013 %s"), name, sipuri.user);
                                 }
                                 BaloonPopup(Translate(_T("Auto Answer")), str, NIIF_INFO);
                             }
@@ -5213,7 +5352,7 @@ LRESULT CmainDlg::onCallAnswer(WPARAM wParam, LPARAM lParam)
     return 0;
 }
 
-LRESULT CmainDlg::onCallHangup(WPARAM wParam, LPARAM lParam)
+LRESULT MainDlg::onCallHangup(WPARAM wParam, LPARAM lParam)
 {
     if (is_pjsua_running()) {
         pjsua_call_id call_id = wParam;
@@ -5222,7 +5361,7 @@ LRESULT CmainDlg::onCallHangup(WPARAM wParam, LPARAM lParam)
     return 0;
 }
 
-LRESULT CmainDlg::onTabIconUpdate(WPARAM wParam, LPARAM lParam)
+LRESULT MainDlg::onTabIconUpdate(WPARAM wParam, LPARAM lParam)
 {
     if (IsWindow(messagesDlg->m_hWnd)) {
         messagesDlg->TabIconUpdate(static_cast<pjsua_call_id>(wParam));
@@ -5230,7 +5369,7 @@ LRESULT CmainDlg::onTabIconUpdate(WPARAM wParam, LPARAM lParam)
     return 0;
 }
 
-void CmainDlg::SetPaneText2(CString str)
+void MainDlg::SetPaneText2(CString str)
 {
     if (str.IsEmpty()) {
         m_bar.SetPaneInfo(IDS_STATUSBAR2, IDS_STATUSBAR2, SBPS_NOBORDERS | SBPS_OWNERDRAW, 0);
@@ -5253,7 +5392,7 @@ void CmainDlg::SetPaneText2(CString str)
 }
 
 
-BOOL CmainDlg::CopyStringToClipboard(IN const CString & str)
+BOOL MainDlg::CopyStringToClipboard(IN const CString & str)
 {
     // Open the clipboard
     if (!OpenClipboard())
@@ -5307,7 +5446,7 @@ BOOL CmainDlg::CopyStringToClipboard(IN const CString & str)
     return TRUE;
 }
 
-void CmainDlg::OnSysCommand(UINT nID, LPARAM lParam)
+void MainDlg::OnSysCommand(UINT nID, LPARAM lParam)
 {
         if (nID == SC_CLOSE) {
             ShowWindow(SW_HIDE);
@@ -5328,14 +5467,14 @@ void CmainDlg::OnSysCommand(UINT nID, LPARAM lParam)
 
 }
 
-BOOL CmainDlg::OnQueryEndSession()
+BOOL MainDlg::OnQueryEndSession()
 {
     return TRUE;
 }
 
-void CmainDlg::OnClose()
+void MainDlg::OnClose()
 {
-    statistics.closeTime = CTime::GetCurrentTime().GetTime();
+    statistics.closeTime = GetTickCount64();
     g_bClosingApp = true;
 
     PJDestroy(true);
@@ -5350,13 +5489,13 @@ void CmainDlg::OnClose()
     DestroyWindow();
 }
 
-HBRUSH CmainDlg::OnCtlColor(CDC * pDC, CWnd * pWnd, UINT nCtlColor)
+HBRUSH MainDlg::OnCtlColor(CDC * pDC, CWnd * pWnd, UINT nCtlColor)
 {
     HBRUSH br = CBaseDialog::OnCtlColor(pDC, pWnd, nCtlColor);
     return br;
 }
 
-void CmainDlg::OnContextMenu(CWnd * pWnd, CPoint point)
+void MainDlg::OnContextMenu(CWnd * pWnd, CPoint point)
 {
     CPoint local = point;
     ScreenToClient(&local);
@@ -5371,7 +5510,7 @@ void CmainDlg::OnContextMenu(CWnd * pWnd, CPoint point)
     }
 }
 
-void CmainDlg::OnMove(int x, int y)
+void MainDlg::OnMove(int x, int y)
 {
     if (IsWindowVisible() && !IsZoomed() && !IsIconic()) {
         CRect cRect;
@@ -5382,7 +5521,7 @@ void CmainDlg::OnMove(int x, int y)
     }
 }
 
-void CmainDlg::OnSize(UINT type, int w, int h)
+void MainDlg::OnSize(UINT type, int w, int h)
 {
     CBaseDialog::OnSize(type, w, h);
     if (this->IsWindowVisible() && type == SIZE_RESTORED) {
@@ -5394,49 +5533,49 @@ void CmainDlg::OnSize(UINT type, int w, int h)
     }
 }
 
-void CmainDlg::SetupJumpList()
+void MainDlg::SetupJumpList()
 {
     JumpList jl(_T(_GLOBAL_NAME_VISIBLE));
     jl.AddTasks();
 }
 
-void CmainDlg::RemoveJumpList()
+void MainDlg::RemoveJumpList()
 {
     JumpList jl(_T(_GLOBAL_NAME_VISIBLE));
     jl.DeleteJumpList();
 }
 
-void CmainDlg::OnMenuWebsite()
+void MainDlg::OnMenuWebsite()
 {
     CString url = _T(_GLOBAL_MENU_WEBSITE);
     MSIP::OpenURL(url);
 }
 
-void CmainDlg::OnMenuHelp()
+void MainDlg::OnMenuHelp()
 {
     OpenHelp();
 }
 
-void CmainDlg::OnMenuAddl()
+void MainDlg::OnMenuAddl()
 {
 }
 
-void CmainDlg::OnMuteInput()
+void MainDlg::OnMuteInput()
 {
     pageDialer->OnBnClickedMuteInput();
 }
 
-void CmainDlg::OnMuteOutput()
+void MainDlg::OnMuteOutput()
 {
     pageDialer->OnBnClickedMuteOutput();
 }
 
-LRESULT CmainDlg::onCustomLoaded(WPARAM wParam, LPARAM lParam)
+LRESULT MainDlg::onCustomLoaded(WPARAM wParam, LPARAM lParam)
 {
     return 0;
 }
 
-LRESULT CmainDlg::onUsersDirectoryLoaded(WPARAM wParam, LPARAM lParam)
+LRESULT MainDlg::onUsersDirectoryLoaded(WPARAM wParam, LPARAM lParam)
 {
     CString message;
     //PJ_LOG(3, (THIS_FILENAME, "Users directory loaded"));
@@ -5893,7 +6032,7 @@ LRESULT CmainDlg::onUsersDirectoryLoaded(WPARAM wParam, LPARAM lParam)
     return 0;
 }
 
-void CmainDlg::UsersDirectoryLoad(bool update)
+void MainDlg::UsersDirectoryLoad(bool update)
 {
     KillTimer(IDT_TIMER_DIRECTORY);
     if (!update) {
@@ -5920,13 +6059,13 @@ void CmainDlg::UsersDirectoryLoad(bool update)
     }
 }
 
-void CmainDlg::AccountSettingsPendingSave()
+void MainDlg::AccountSettingsPendingSave()
 {
     KillTimer(IDT_TIMER_SAVE);
     SetTimer(IDT_TIMER_SAVE, 5000, NULL);
 }
 
-void CmainDlg::OnAccountChanged(bool init)
+void MainDlg::OnAccountChanged(bool init)
 {
     TrayIconUpdateTip();
     if (!init) {
@@ -5934,28 +6073,73 @@ void CmainDlg::OnAccountChanged(bool init)
     }
 }
 
-void CmainDlg::OpenTransferDlg(CWnd * pParent, msip_action action, pjsua_call_id call_id, Contact * selectedContact)
+void MainDlg::OpenTransferDlg(CWnd * pParent, msip_action action, pjsua_call_id call_id, Contact * selectedContact)
 {
-    if (mainDlg->transferDlg) {
-        mainDlg->transferDlg->OnClose();
+    if (transferDlg) {
+        transferDlg->DestroyWindow();
     }
-    mainDlg->transferDlg = new Transfer(pParent);
-    mainDlg->transferDlg->SetAction(action, call_id);
-    mainDlg->transferDlg->LoadFromContacts(selectedContact);
-    mainDlg->transferDlg->SetForegroundWindow();
+    transferDlg = new TransferDlg(pParent);
+    if (!transferDlg->GetSafeHwnd()) {
+        AfxMessageBox(errorStrCreateWindow + L": Transfer");
+        delete transferDlg;
+        transferDlg = nullptr;
+    }
+    else {
+        transferDlg->SetAction(action, call_id);
+        transferDlg->LoadFromContacts(selectedContact);
+        transferDlg->SetForegroundWindow();
+    }
 }
 
-void CmainDlg::OnCheckUpdates()
+void MainDlg::OnCheckUpdates()
 {
     updateCheckerShow = true;
     CheckUpdates();
 }
 
-void CmainDlg::CheckUpdates()
+// Numeric value of segment 'index' (0 based) of a dotted version; missing or
+// non-numeric segments count as 0
+static int VersionPart(const CString& version, int index)
 {
-    CString url;
-    url = _T("http://update.microsip.org/softphone-update.txt");
-    url.AppendFormat(_T("?version=%s&client=%s&lang=%s&type=%s"),
+    int start = 0;
+    for (int i = 0; i < index; i++) {
+        int pos = version.Find(_T('.'), start);
+        if (pos == -1) {
+            return 0;
+        }
+        start = pos + 1;
+    }
+    int end = version.Find(_T('.'), start);
+    CString part = (end == -1) ? version.Mid(start) : version.Mid(start, end - start);
+    part.Trim();
+    return _wtoi(part);
+}
+
+// Compare two dotted versions: >0 if version1 is newer, <0 if version2 is newer, 0 if equal
+static int CompareVersion(const CString& version1, const CString& version2)
+{
+    for (int i = 0; i < 4; i++) {
+        int a = VersionPart(version1, i);
+        int b = VersionPart(version2, i);
+        if (a != b) {
+            return a > b ? 1 : -1;
+        }
+    }
+    return 0;
+}
+
+void MainDlg::CheckUpdates()
+{
+    CString url = accountSettings.updatesUrl;
+    if (url.IsEmpty()) {
+        url = _T(_GLOBAL_UPDATE_URL);
+    }
+    updateCheckerUrl = url;
+    // Compute the separator first: 'url' is both read and rewritten by
+    // AppendFormat, so it must not appear inside the same expression
+    CString separator = (url.Find(_T('?')) == -1) ? _T("?") : _T("&");
+    url.AppendFormat(_T("%sversion=%s&client=%s&lang=%s&type=%s"),
+        separator,
         _T(_GLOBAL_VERSION),
         CString(urlencode(MSIP::Utf8EncodeUni(CString(
             _T(_GLOBAL_NAME_VISIBLE)
@@ -5965,75 +6149,89 @@ void CmainDlg::CheckUpdates()
 #ifndef _GLOBAL_VIDEO
     url.Append(_T("&lite=1"));
 #endif
-    URLGetAsync(url, m_hWnd, UM_UPDATE_CHECKER_LOADED);
+    // The update check runs with strict TLS: the certificate chain, the host name
+    // and the validity are validated against the system trust store. This response
+    // decides whether the user is told to download and run an installer, so it
+    // must not be forgeable.
+    URLGetAsync(url, m_hWnd, UM_UPDATE_CHECKER_LOADED, false, _T(""), _T(""), _T(""), _T(""), NULL, true);
 }
 
-LRESULT CmainDlg::OnUpdateCheckerLoaded(WPARAM wParam, LPARAM lParam)
+LRESULT MainDlg::OnUpdateCheckerLoaded(WPARAM wParam, LPARAM lParam)
 {
     bool found = false;
     URLGetAsyncData* response = (URLGetAsyncData*)wParam;
-    if (response->statusCode == 200) {
-        if (!response->body.IsEmpty() && response->body.Left(4) == "http") {
-            int pos = response->body.Find("\n");
-            if (pos > 0) {
-                CStringA url = response->body.Left(pos);
-                url.Trim();
-                bool allowed = false;
-                DWORD dwServiceType;
-                CString strServer;
-                CString strObject;
-                INTERNET_PORT nPort;
-                if (AfxParseURL(CString(url), dwServiceType, strServer, strObject, nPort) && dwServiceType == AFX_INET_SERVICE_HTTPS && strServer.Right(13) == _T(".microsip.org")) {
+    DWORD statusCode = response->statusCode;
+    if (statusCode == 200) {
+        Json::Value root;
+        Json::Reader reader;
+        if (reader.parse((LPCSTR)response->body, root, false) && root.isObject()) {
+            CString version;
+            if (root["version"].isString()) {
+                version = MSIP::Utf8DecodeUni(root["version"].asString().c_str());
+                version.Trim();
+            }
+            CString downloadUrl;
+            if (root["url"].isString()) {
+                downloadUrl = MSIP::Utf8DecodeUni(root["url"].asString().c_str());
+                downloadUrl.Trim();
+            }
+            CString notes;
+            if (root["notes"].isString()) {
+                notes = MSIP::Utf8DecodeUni(root["notes"].asString().c_str());
+                notes.Trim();
+            }
+            // Download link whitelist: must be https and either same-origin as
+            // the check URL or under the official domain
+            bool allowed = false;
+            DWORD dwServiceType;
+            CString strServer;
+            CString strObject;
+            INTERNET_PORT nPort;
+            if (!version.IsEmpty() && !downloadUrl.IsEmpty()
+                && AfxParseURL(downloadUrl, dwServiceType, strServer, strObject, nPort)
+                && dwServiceType == AFX_INET_SERVICE_HTTPS) {
+                CString checkServer;
+                CString checkObject;
+                INTERNET_PORT checkPort;
+                DWORD checkType;
+                if (AfxParseURL(updateCheckerUrl, checkType, checkServer, checkObject, checkPort)) {
+                    allowed = (strServer.CompareNoCase(checkServer) == 0);
+                }
+                // The official server points the download link at another subdomain,
+                // keep the original rule for it
+                if (!allowed && strServer.Right(13) == _T(".microsip.org")) {
                     allowed = true;
                 }
-                int pos1 = response->body.Find("\n", pos + 1);
-                if (allowed && pos1 > pos) {
-                    CStringA version = response->body.Mid(pos, pos1 - pos);
-                    version.Trim();
-                    CString info = MSIP::Utf8DecodeUni(response->body.Mid(pos1 + 1));
-                    info.Trim();
-                    CStringA our = _GLOBAL_VERSION;
-                    int count = version.Replace(".", ".");
-                    if (count < 4) {
-                        int i = count;
-                        while (i < 3) {
-                            version.Append(".0");
-                            i++;
-                        }
-                        count = our.Replace(".", ".");
-                        i = count;
-                        while (i < 3) {
-                            our.Append(".0");
-                            i++;
-                        }
-                        unsigned long ia = inet_addr(version.GetString());
-                        if (ia != -1 && htonl(ia) > htonl(inet_addr(our.GetString()))) {
-                            CString caption;
-                            caption.Format(_T("%s %s"), _T(_GLOBAL_NAME_VISIBLE), Translate(_T("Update Available")));
-                            CString message = Translate(_T("Do you want to update now?"));
-                            if (!info.IsEmpty()) {
-                                message.AppendFormat(_T("\r\n\r\n%s"), info);
-                            }
-                            found = true;
-                            if (::MessageBox(this->m_hWnd, message, caption, MB_YESNO | MB_ICONQUESTION) == IDYES) {
-                                MSIP::OpenURL(MSIP::Utf8DecodeUni(url));
-                            }
-                        }
-                    }
+            }
+            if (allowed && CompareVersion(version, _T(_GLOBAL_VERSION)) > 0) {
+                CString caption;
+                caption.Format(_T("%s %s"), _T(_GLOBAL_NAME_VISIBLE), Translate(_T("Update Available")));
+                CString message = Translate(_T("Do you want to update now?"));
+                if (!notes.IsEmpty()) {
+                    message.AppendFormat(_T("\r\n\r\n%s"), notes);
+                }
+                found = true;
+                if (::MessageBox(this->m_hWnd, message, caption, MB_YESNO | MB_ICONQUESTION) == IDYES) {
+                    MSIP::OpenURL(downloadUrl);
                 }
             }
         }
     }
     delete response;
     if (updateCheckerShow && !found) {
-        MessageBox(_T("No new version found"), _T(""), MB_ICONINFORMATION);
+        if (statusCode != 200) {
+            MessageBox(Translate(_T("Connection Failed")), _T(""), MB_ICONERROR);
+        }
+        else {
+            MessageBox(_T("No new version found"), _T(""), MB_ICONINFORMATION);
+        }
     }
     updateCheckerShow = false;
     return 0;
 }
 
 #ifdef _GLOBAL_VIDEO
-int CmainDlg::VideoCaptureDeviceId(CString name)
+int MainDlg::VideoCaptureDeviceId(CString name)
 {
     unsigned count = PJMEDIA_VID_DEV_MAX_DEVS;
     pjmedia_vid_dev_info vid_dev_info[PJMEDIA_VID_DEV_MAX_DEVS];
@@ -6051,15 +6249,22 @@ int CmainDlg::VideoCaptureDeviceId(CString name)
     return PJMEDIA_VID_DEFAULT_CAPTURE_DEV;
 }
 
-void CmainDlg::CreatePreviewWin()
+void MainDlg::CreatePreviewWin()
 {
-    if (!previewWin) {
-        previewWin = new Preview(this);
+    if (!previewDlg) {
+        previewDlg = new PreviewDlg(this);
+        if (!previewDlg->GetSafeHwnd()) {
+            AfxMessageBox(errorStrCreateWindow + L": Preview");
+            delete previewDlg;
+            previewDlg = nullptr;
+        }
     }
-    previewWin->Start(VideoCaptureDeviceId());
+    if (previewDlg) {
+        previewDlg->Start(VideoCaptureDeviceId());
+    }
 }
 
-bool CmainDlg::CameraPermissions() {
+bool MainDlg::CameraPermissions() {
     int i = 0;
     while (!MSIP::IsCameraAccessAllowed()) {
         if (!i) {
@@ -6075,10 +6280,10 @@ bool CmainDlg::CameraPermissions() {
         i++;
         int nButtonPressed = 0;
         CString descr;
-        descr = Translate(_T("To make video calls, allow desktop apps to access your camera in Windows settings."));
+        descr = Translate(_T("To make video calls, enable camera access for desktop apps in Windows Settings."));
         TaskDialog(GetSafeHwnd(), NULL,
             _T(_GLOBAL_NAME_NICE),
-            Translate(L"Camera access for desktop apps is disabled"),
+            Translate(L"Camera access is disabled."),
             descr,
             TDCBF_RETRY_BUTTON | TDCBF_CANCEL_BUTTON,
             TD_INFORMATION_ICON, &nButtonPressed);
@@ -6094,12 +6299,12 @@ bool CmainDlg::CameraPermissions() {
 }
 #endif
 
-void CmainDlg::OnUpdatePane(CCmdUI * pCmdUI)
+void MainDlg::OnUpdatePane(CCmdUI * pCmdUI)
 {
     pCmdUI->Enable();
 }
 
-void CmainDlg::SubsribeNumber(CString number)
+void MainDlg::SubsribeNumber(CString number)
 {
     if (!isSubscribed) {
         return;
@@ -6145,7 +6350,7 @@ void CmainDlg::SubsribeNumber(CString number)
     }
 }
 
-void CmainDlg::UnsubscribeNumber(CString number)
+void MainDlg::UnsubscribeNumber(CString number)
 {
     if (!isSubscribed) {
         return;
@@ -6188,7 +6393,7 @@ void CmainDlg::UnsubscribeNumber(CString number)
     }
 }
 
-void CmainDlg::Subscribe()
+void MainDlg::Subscribe()
 {
     if (isSubscribed) {
         return;
@@ -6198,7 +6403,7 @@ void CmainDlg::Subscribe()
     pageDialer->PresenceSubscribe();
 }
 
-void CmainDlg::Unsubscribe()
+void MainDlg::Unsubscribe()
 {
     if (!isSubscribed) {
         return;

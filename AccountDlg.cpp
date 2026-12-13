@@ -20,7 +20,7 @@
 #include "define.h"
 
 #include "AccountDlg.h"
-#include "mainDlg.h"
+#include "MainDlg.h"
 #include "langpack.h"
 #include "atlrx.h"
 #include <ws2tcpip.h>
@@ -54,10 +54,7 @@ AccountDlg::AccountDlg(CWnd* pParent /*=NULL*/)
     : CThemeDialog(AccountDlg::IDD, pParent)
 {
     accountId = -1;
-    if (!Create(IDD, pParent)) {
-        AfxMessageBox(_T("Failed to create account window on your system"));
-        exit(0);
-    }
+    Create(IDD, pParent);
 }
 
 AccountDlg::~AccountDlg(void)
@@ -156,12 +153,17 @@ BOOL AccountDlg::OnInitDialog()
 
 void AccountDlg::OnDestroy()
 {
-    mainDlg->accountDlg = nullptr;
+    if (mainDlg->accountDlg == this) {
+        mainDlg->accountDlg = nullptr;
+    }
     CThemeDialog::OnDestroy();
 }
 
 void AccountDlg::PostNcDestroy()
 {
+    if (mainDlg->accountDlg == this) {
+        mainDlg->accountDlg = nullptr;
+    }
     CThemeDialog::PostNcDestroy();
     delete this;
 }

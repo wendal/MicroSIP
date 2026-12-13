@@ -76,18 +76,13 @@ HRESULT JumpList::_CreateShellLink(
     if (len == 0 || len == MAX_PATH)
         return HRESULT_FROM_WIN32(GetLastError());
 
-    WCHAR shortPath[MAX_PATH] = { 0 };
-
-    if (!GetShortPathNameW(modulePath, shortPath, MAX_PATH))
-        return HRESULT_FROM_WIN32(GetLastError());
-
-    hr = psl->SetPath(shortPath);
+    hr = psl->SetPath(modulePath);
     if (FAILED(hr))
         return hr;
 
     if (iconindex >= 0)
     {
-        psl->SetIconLocation(shortPath, -iconindex);
+        psl->SetIconLocation(modulePath, -iconindex);
     }
 
     hr = psl->SetArguments(pszArguments);

@@ -20,7 +20,7 @@
 
 #include "CListCtrl_SortItemsEx.h"
 #include "Calls.h"
-#include "mainDlg.h"
+#include "MainDlg.h"
 
 BEGIN_MESSAGE_MAP(CListCtrl_SortItemsEx, CListCtrl)
 	ON_NOTIFY_REFLECT_EX(LVN_COLUMNCLICK, OnHeaderClick)	// Column Click

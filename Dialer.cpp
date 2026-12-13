@@ -20,7 +20,7 @@
 #include "Dialer.h"
 #include "global.h"
 #include "settings.h"
-#include "mainDlg.h"
+#include "MainDlg.h"
 #include "microsip.h"
 #include "Strsafe.h"
 #include "langpack.h"
@@ -271,6 +271,7 @@ void Dialer::RebuildShortcuts(bool init)
             CButton* button = shortcutButtons.GetNext(pos);
             shortcutButtons.RemoveAt(posKey);
             AutoUnmove(button->m_hWnd);
+            button->DestroyWindow();
             delete button;
         };
     }
@@ -647,7 +648,7 @@ BOOL Dialer::OnInitDialog()
     m_hIconResume = LoadImageIcon(IDI_RESUME, 16, 16);
     ((CButton*)GetDlgItem(IDC_HOLD))->SetIcon(m_hIconHold);
     m_hIconTransfer = LoadImageIcon(IDI_TRANSFER, 16, 16);
-    ((CButton*)GetDlgItem(IDC_TRANSFER))->SetIcon(m_hIconTransfer);
+    m_ButtonTransfer.SetIcon(m_hIconTransfer);
 #ifdef _GLOBAL_VIDEO
     m_hIconVideo = LoadImageIcon(IDI_VIDEO, 16, 16);
     ((CButton*)GetDlgItem(IDC_VIDEO_CALL))->SetIcon(m_hIconVideo);
@@ -1202,7 +1203,7 @@ void Dialer::UpdateCallButton(BOOL forse, int callsCount)
 #endif
                 GetDlgItem(IDC_MESSAGE)->ShowWindow(SW_HIDE);
                 GetDlgItem(IDC_HOLD)->ShowWindow(SW_SHOW);
-                GetDlgItem(IDC_TRANSFER)->ShowWindow(SW_SHOW);
+                m_ButtonTransfer.ShowWindow(SW_SHOW);
                 m_ButtonEnd.ShowWindow(SW_SHOW);
                 GotoDlgCtrl(GetDlgItem(IDC_END));
             }
@@ -1210,7 +1211,7 @@ void Dialer::UpdateCallButton(BOOL forse, int callsCount)
         else {
             if (isEndVisisble) {
                 GetDlgItem(IDC_HOLD)->ShowWindow(SW_HIDE);
-                GetDlgItem(IDC_TRANSFER)->ShowWindow(SW_HIDE);
+                m_ButtonTransfer.ShowWindow(SW_HIDE);
                 m_ButtonEnd.ShowWindow(SW_HIDE);
 
                 m_ButtonCall.ShowWindow(SW_SHOW);

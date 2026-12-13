@@ -17,27 +17,27 @@
  */
 
 #include "stdafx.h"
-#include "Preview.h"
+#include "PreviewDlg.h"
 
 #ifdef _GLOBAL_VIDEO
 
 #include "langpack.h"
-#include "mainDlg.h"
+#include "MainDlg.h"
 #include "settings.h"
 
-Preview::Preview(CWnd* pParent /*=NULL*/)
-    : CThemeDialog(Preview::IDD, pParent)
+PreviewDlg::PreviewDlg(CWnd* pParent /*=NULL*/)
+    : CThemeDialog(PreviewDlg::IDD, pParent)
 {
     Create(IDD, pParent);
     widx = PJMEDIA_VID_DEFAULT_CAPTURE_DEV;
 }
 
 
-Preview::~Preview(void)
+PreviewDlg::~PreviewDlg(void)
 {
 }
 
-int Preview::OnCreate(LPCREATESTRUCT lpCreateStruct)
+int PreviewDlg::OnCreate(LPCREATESTRUCT lpCreateStruct)
 {
     if (langPack.rtl) {
         ModifyStyleEx(0, WS_EX_LAYOUTRTL);
@@ -45,7 +45,7 @@ int Preview::OnCreate(LPCREATESTRUCT lpCreateStruct)
     return 0;
 }
 
-BOOL Preview::OnInitDialog()
+BOOL PreviewDlg::OnInitDialog()
 {
     m_bAllowDark = true;
     CThemeDialog::OnInitDialog();
@@ -53,20 +53,22 @@ BOOL Preview::OnInitDialog()
     return TRUE;
 }
 
-BEGIN_MESSAGE_MAP(Preview, CWnd)
+BEGIN_MESSAGE_MAP(PreviewDlg, CWnd)
     ON_WM_CREATE()
     ON_WM_CLOSE()
     ON_WM_DESTROY()
 END_MESSAGE_MAP()
 
-void Preview::OnClose()
+void PreviewDlg::OnClose()
 {
     DestroyWindow();
 }
 
-void Preview::OnDestroy()
+void PreviewDlg::OnDestroy()
 {
-    mainDlg->previewWin = nullptr;
+    if (mainDlg->previewDlg == this) {
+        mainDlg->previewDlg = nullptr;
+    }
     if (is_pjsua_running()) {
         videoUsedTime = CTime::GetCurrentTime().GetTime();
         pjsua_vid_preview_stop(widx);
@@ -74,13 +76,16 @@ void Preview::OnDestroy()
     CThemeDialog::OnDestroy();
 }
 
-void Preview::PostNcDestroy()
+void PreviewDlg::PostNcDestroy()
 {
+    if (mainDlg->previewDlg == this) {
+        mainDlg->previewDlg = nullptr;
+    }
     CThemeDialog::PostNcDestroy();
     delete this;
 }
 
-void Preview::Start(int id)
+void PreviewDlg::Start(int id)
 {
     if (!is_pjsua_running()) {
         OnClose();

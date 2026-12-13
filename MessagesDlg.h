@@ -50,6 +50,10 @@ class MessagesDlg :
 public:
 	CButtonEx m_ButtonCall;
 	CButtonEx m_ButtonEnd;
+    CButton m_buttonConference;
+    CButton m_buttonTransfer;
+    CButton m_buttonHold;
+    CRichEditCtrl m_richEditList;
 	MessagesDlg(CWnd* pParent = NULL);	// standard constructor
 	~MessagesDlg();
 	enum { IDD = IDD_MESSAGES };

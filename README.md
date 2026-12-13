@@ -1,9 +1,9 @@
 # MicroSIP — self-contained build
 
-MicroSIP 3.23.5, the open-source SIP softphone, packaged so that **one
+MicroSIP 3.23.7, the open-source SIP softphone, packaged so that **one
 clone is enough to build the executable**.
 
-The official source release (`MicroSIP-3.23.5-src.7z`) contains only the
+The official source release (`MicroSIP-3.23.7-src.7z`) contains only the
 application sources. `microsip.vcxproj` expects to sit next to a full
 dependency tree that upstream does not ship:
 
@@ -74,7 +74,7 @@ TLS backend.
 ### pjproject version
 
 The vendored pjproject is **2.17** — the same release upstream MicroSIP 3.23.x
-ships, and the one the 3.23.5 sources are written against. Every platform is
+ships, and the one the 3.23.7 sources are written against. Every platform is
 compiled from that one archive by `build\steps\03-pjproject.ps1`, so the
 application and the library it links against can never drift apart.
 

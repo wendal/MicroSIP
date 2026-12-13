@@ -22,11 +22,11 @@
 #include "settings.h"
 #include <pjsua-lib/pjsua.h>
 #include <pjsua-lib/pjsua_internal.h>
-#include "mainDlg.h"
+#include "MainDlg.h"
+#include "TransferDlg.h"
 #include "langpack.h"
 #include "CSVFile.h"
 #include "Markup.h"
-#include "Transfer.h"
 #include "afxinet.h"
 #include "MessageBoxX.h"
 #include "Domain/Contact.h"
@@ -52,7 +52,7 @@ BOOL Contacts::OnInitDialog()
 {
 	CBaseDialog::OnInitDialog();
 
-	AutoMove(IDC_CONTACTS, 0, 0, 100, 100);
+    AutoMove(m_list.GetSafeHwnd(), 0, 0, 100, 100);
 	AutoMove(IDC_SEARCH_PICTURE, 0, 100, 0, 0);
 	AutoMove(IDC_FILER_VALUE, 0, 100, 100, 0);
 
@@ -60,27 +60,36 @@ BOOL Contacts::OnInitDialog()
 
 	addDlg = new AddDlg(this);
 
-	CListCtrl* list = (CListCtrl*)GetDlgItem(IDC_CONTACTS);
-	//list->SetExtendedStyle(list->GetExtendedStyle() | LVS_EX_FULLROWSELECT | LVS_EX_AUTOSIZECOLUMNS);
-	list->SetExtendedStyle(list->GetExtendedStyle() | LVS_EX_FULLROWSELECT);
-	list->SetImageList(&mainDlg->imageListStatus, LVSIL_SMALL);
+	//m_list.SetExtendedStyle(m_list.GetExtendedStyle() | LVS_EX_FULLROWSELECT | LVS_EX_AUTOSIZECOLUMNS);
+	m_list.SetExtendedStyle(m_list.GetExtendedStyle() | LVS_EX_FULLROWSELECT);
+	m_list.SetImageList(&mainDlg->imageListStatus, LVSIL_SMALL);
 
-	CFont* font = list->GetFont();
+	CFont* font = m_list.GetFont();
 	LOGFONT lf;
 	font->GetLogFont(&lf);
 	lf.lfHeight = -MulDiv(12, dpiY, 96);
 	font = new CFont();
 	font->CreateFontIndirect(&lf);
-	list->SetFont(font);
+	m_list.SetFont(font);
 	((CEdit*)GetDlgItem(IDC_FILER_VALUE))->SetFont(font);
 
-	list->InsertColumn(0, Translate(_T("Name")), LVCFMT_LEFT, accountSettings.contactsWidth0 > 0 ? accountSettings.contactsWidth0 : 160);
-	list->InsertColumn(1, Translate(_T("Number")), LVCFMT_LEFT, accountSettings.contactsWidth1 > 0 ? accountSettings.contactsWidth1 : 100);
-	list->InsertColumn(2, Translate(_T("Information")), LVCFMT_LEFT, accountSettings.contactsWidth2 > 0 ? accountSettings.contactsWidth2 : 120);
+	m_list.InsertColumn(0, Translate(_T("Name")), LVCFMT_LEFT, accountSettings.contactsWidth0 > 0 ? accountSettings.contactsWidth0 : 160);
+	m_list.InsertColumn(1, Translate(_T("Number")), LVCFMT_LEFT, accountSettings.contactsWidth1 > 0 ? accountSettings.contactsWidth1 : 100);
+	m_list.InsertColumn(2, Translate(_T("Information")), LVCFMT_LEFT, accountSettings.contactsWidth2 > 0 ? accountSettings.contactsWidth2 : 120);
 
     CString filename = accountSettings.pathRoaming + _T("contacts.db");
     static Database db(CStringToUtf8(filename));
-    db.InitContacts();
+    try {
+        db.InitContacts();
+    }
+    catch (const SQLite::Exception& e)
+    {
+        CString str;
+        str.Format(_T("Failed to initialize contacts database. Check file permissions or back up and delete the database file if corrupted. %s"), filename);
+        AfxMessageBox(str, MB_ICONERROR);
+        exit(EXIT_FAILURE);
+    }
+
     static ContactsService contactsService(std::make_unique<ContactsRepository>(db.Get()));
 
     m_contactsService = &contactsService;
@@ -98,7 +107,6 @@ void Contacts::OnCreated()
 void Contacts::PostNcDestroy()
 {
 	CBaseDialog::PostNcDestroy();
-	//mainDlg->pageContacts = NULL;
 }
 
 void Contacts::DoDataExchange(CDataExchange* pDX)
@@ -189,17 +197,15 @@ void Contacts::OnEndtrack(NMHDR* pNMHDR, LRESULT* pResult)
 
 void Contacts::OnBnClickedOk()
 {
-	CListCtrl* list = (CListCtrl*)GetDlgItem(IDC_CONTACTS);
-	POSITION pos = list->GetFirstSelectedItemPosition();
+	POSITION pos = m_list.GetFirstSelectedItemPosition();
 	if (pos) {
-		DefaultItemAction(list->GetNextSelectedItem(pos));
+		DefaultItemAction(m_list.GetNextSelectedItem(pos));
 	}
 }
 
 void Contacts::DefaultItemAction(int i)
 {
-	CListCtrl* list = (CListCtrl*)GetDlgItem(IDC_CONTACTS);
-	Contact* contact = (Contact*)list->GetItemData(i);
+	Contact* contact = (Contact*)m_list.GetItemData(i);
 	bool pickup = contact->ringing;
 	pickup = false;
 	if (pickup && mainDlg->CommandCallPickup(contact->number)) {
@@ -277,11 +283,10 @@ LRESULT Contacts::OnContextMenu(WPARAM wParam, LPARAM lParam)
 	int y = GET_Y_LPARAM(lParam);
 	POINT pt = { x, y };
 	RECT rc;
-	CListCtrl* list = (CListCtrl*)GetDlgItem(IDC_CONTACTS);
-	POSITION pos = list->GetFirstSelectedItemPosition();
+	POSITION pos = m_list.GetFirstSelectedItemPosition();
 	int selectedItem = -1;
 	if (pos) {
-		selectedItem = list->GetNextSelectedItem(pos);
+		selectedItem = m_list.GetNextSelectedItem(pos);
 	}
 	if (x != -1 || y != -1) {
 		ScreenToClient(&pt);
@@ -292,8 +297,8 @@ LRESULT Contacts::OnContextMenu(WPARAM wParam, LPARAM lParam)
 	}
 	else {
 		if (selectedItem != -1) {
-			list->GetItemPosition(selectedItem, &pt);
-			list->ClientToScreen(&pt);
+			m_list.GetItemPosition(selectedItem, &pt);
+			m_list.ClientToScreen(&pt);
 			x = 40 + pt.x;
 			y = 8 + pt.y;
 		}
@@ -309,7 +314,7 @@ LRESULT Contacts::OnContextMenu(WPARAM wParam, LPARAM lParam)
 		CMenu* tracker = menu.GetSubMenu(0);
 		TranslateMenu(tracker->m_hMenu);
 		if (selectedItem != -1) {
-			Contact* pContact = (Contact*)list->GetItemData(selectedItem);
+			Contact* pContact = (Contact*)m_list.GetItemData(selectedItem);
 			if (pContact->ringing) {
 				if (accountSettings.enableFeatureCodeCP && !accountSettings.featureCodeCP.IsEmpty()) {
 					tracker->InsertMenu(ID_CALL, 0, ID_CALL_PICKUP, Translate(_T("Call Pickup")));
@@ -380,11 +385,10 @@ void Contacts::MessageDlgOpen(BOOL isCall, BOOL hasVideo, BYTE index)
 		mainDlg->GotoTab(0);
 		return;
 	}
-	CListCtrl* list = (CListCtrl*)GetDlgItem(IDC_CONTACTS);
-	POSITION pos = list->GetFirstSelectedItemPosition();
+	POSITION pos = m_list.GetFirstSelectedItemPosition();
 	if (pos) {
-		int i = list->GetNextSelectedItem(pos);
-		Contact* pContact = (Contact*)list->GetItemData(i);
+		int i = m_list.GetNextSelectedItem(pos);
+		Contact* pContact = (Contact*)m_list.GetItemData(i);
 		CString number = pContact->number;
 		if (index == 1 && !pContact->phone.IsEmpty()) {
 			number = pContact->phone;
@@ -412,11 +416,10 @@ void Contacts::OnNMDblclkContacts(NMHDR* pNMHDR, LRESULT* pResult)
 
 void Contacts::OnMenuCallPickup()
 {
-	CListCtrl* list = (CListCtrl*)GetDlgItem(IDC_CONTACTS);
-	POSITION pos = list->GetFirstSelectedItemPosition();
+	POSITION pos = m_list.GetFirstSelectedItemPosition();
 	if (pos) {
-		int i = list->GetNextSelectedItem(pos);
-		Contact* pContact = (Contact*)list->GetItemData(i);
+		int i = m_list.GetNextSelectedItem(pos);
+		Contact* pContact = (Contact*)m_list.GetItemData(i);
 		if (pContact->ringing) {
 			mainDlg->CommandCallPickup(pContact->number);
 		}
@@ -467,20 +470,18 @@ void Contacts::OnMenuAdd()
 void Contacts::OnMenuEdit()
 {
 	OnMenuAdd();
-	CListCtrl* list = (CListCtrl*)GetDlgItem(IDC_CONTACTS);
-	POSITION pos = list->GetFirstSelectedItemPosition();
-	int i = list->GetNextSelectedItem(pos);
-	Contact* pContact = (Contact*)list->GetItemData(i);
+	POSITION pos = m_list.GetFirstSelectedItemPosition();
+	int i = m_list.GetNextSelectedItem(pos);
+	Contact* pContact = (Contact*)m_list.GetItemData(i);
 	addDlg->Load(pContact);
 }
 
 void Contacts::OnMenuCopy()
 {
-	CListCtrl* list = (CListCtrl*)GetDlgItem(IDC_CONTACTS);
-	POSITION pos = list->GetFirstSelectedItemPosition();
+	POSITION pos = m_list.GetFirstSelectedItemPosition();
 	if (pos) {
-		int i = list->GetNextSelectedItem(pos);
-		Contact* pContact = (Contact*)list->GetItemData(i);
+		int i = m_list.GetNextSelectedItem(pos);
+		Contact* pContact = (Contact*)m_list.GetItemData(i);
 		mainDlg->CopyStringToClipboard(pContact->number);
 	}
 }
@@ -488,23 +489,22 @@ void Contacts::OnMenuCopy()
 void Contacts::OnMenuDelete()
 {
 	CList<CString, CString> contactsSelected;
-	CListCtrl* list = (CListCtrl*)GetDlgItem(IDC_CONTACTS);
-	POSITION pos = list->GetFirstSelectedItemPosition();
+	POSITION pos = m_list.GetFirstSelectedItemPosition();
 	if (pos) {
 		if (MessageBox(Translate(_T("Are you sure you want to delete the selected items?")), Translate(_T("Delete Contact")), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) {
 			return;
 		}
 		while (pos) {
-			Contact* pContact = (Contact*)list->GetItemData(list->GetNextSelectedItem(pos));
+			Contact* pContact = (Contact*)m_list.GetItemData(m_list.GetNextSelectedItem(pos));
 			contactsSelected.AddTail(pContact->number);
 		}
 		if (IsFiltered()) {
 			FilterReset();
 		}
-		int count = list->GetItemCount();
+		int count = m_list.GetItemCount();
 		bool deleted = false;
 		for (int i = 0; i < count; i++) {
-			Contact* pContact = (Contact*)list->GetItemData(i);
+			Contact* pContact = (Contact*)m_list.GetItemData(i);
 			if (contactsSelected.Find(pContact->number)) {
 				bool allow = true;
 				if (allow) {
@@ -633,10 +633,10 @@ void Contacts::ContactCreate(CListCtrl* list, Contact* pContact, bool subscribe)
 
 void Contacts::ListAppend(CListCtrl* list, Contact* contact, bool subscribe)
 {
-	int i = list->InsertItem(LVIF_TEXT | LVIF_PARAM | LVIF_IMAGE, 0, contact->name, 0, 0, contact->image + (contact->starred ? 7 : 0), (LPARAM)contact);
+	int i = m_list.InsertItem(LVIF_TEXT | LVIF_PARAM | LVIF_IMAGE, 0, contact->name, 0, 0, contact->image + (contact->starred ? 7 : 0), (LPARAM)contact);
 	CString number = contact->number;
-	list->SetItemText(i, 1, number);
-	list->SetItemText(i, 2, Translate(contact->info));
+	m_list.SetItemText(i, 1, number);
+	m_list.SetItemText(i, 2, Translate(contact->info));
 	if (subscribe) {
 		if (contact->presence) {
 			mainDlg->SubsribeNumber(contact->number);
@@ -650,7 +650,7 @@ bool Contacts::ContactUpdate(CListCtrl* list, int i, Contact* contact, Contact* 
 	bool changed = false;
 	if (!fields || fields->Find(_T("name"))) {
 		if (contact->name != newContact->name) {
-			list->SetItemText(i, 0, newContact->name);
+			m_list.SetItemText(i, 0, newContact->name);
 			contact->name = newContact->name;
 			changed = true;
 		}
@@ -662,7 +662,7 @@ bool Contacts::ContactUpdate(CListCtrl* list, int i, Contact* contact, Contact* 
 				contact->presence = false;
 				PresenceUnsubsribeOne(contact);
 			}
-			list->SetItemText(i, 1, newContact->number);
+			m_list.SetItemText(i, 1, newContact->number);
 			contact->number = newContact->number;
 			if ((!fields || fields->Find(_T("presence")))) {
 				contact->presence = newContact->presence;
@@ -745,7 +745,7 @@ bool Contacts::ContactUpdate(CListCtrl* list, int i, Contact* contact, Contact* 
 
 	if (!fields || fields->Find(_T("info"))) {
 		if ((!contact->presence || contact->info.IsEmpty()) && contact->info != newContact->info) {
-			list->SetItemText(i, 2, Translate(newContact->info));
+			m_list.SetItemText(i, 2, Translate(newContact->info));
 			contact->info = newContact->info;
 			changed = true;
 		}
@@ -753,7 +753,7 @@ bool Contacts::ContactUpdate(CListCtrl* list, int i, Contact* contact, Contact* 
 	if (!fields || fields->Find(_T("starred"))) {
 		if (newContact->starred != contact->starred) {
 			contact->starred = newContact->starred;
-			list->SetItem(i, 0, LVIF_IMAGE, 0, contact->image + (contact->starred ? 7 : 0), 0, 0, 0);
+			m_list.SetItem(i, 0, LVIF_IMAGE, 0, contact->image + (contact->starred ? 7 : 0), 0, 0, 0);
 			changed = true;
 		}
 	}
@@ -777,12 +777,11 @@ void Contacts::ContactsAdd(CArray<ContactWithFields*>* contactsWithFields, bool 
 	if (IsFiltered()) {
 		FilterReset();
 	}
-	CListCtrl* list = (CListCtrl*)GetDlgItem(IDC_CONTACTS);
 	bool changedAny = false;
-	int count = list->GetItemCount();
+	int count = m_list.GetItemCount();
 	int countNew = contactsWithFields->GetCount();
 	for (int i = 0; i < count; i++) {
-		Contact* contact = (Contact*)list->GetItemData(i);
+		Contact* contact = (Contact*)m_list.GetItemData(i);
 		bool found = false;
 		for (int j = 0; j < countNew; j++) {
 			ContactWithFields* contactWithFields = contactsWithFields->GetAt(j);
@@ -791,7 +790,7 @@ void Contacts::ContactsAdd(CArray<ContactWithFields*>* contactsWithFields, bool 
 				) {
 				contactWithFields->processed = true;
 				found = true;
-				if (ContactUpdate(list, i, contact, &contactWithFields->contact, &contactWithFields->fields)) {
+				if (ContactUpdate(&m_list, i, contact, &contactWithFields->contact, &contactWithFields->fields)) {
 					changedAny = true;
 				}
 			}
@@ -806,7 +805,7 @@ void Contacts::ContactsAdd(CArray<ContactWithFields*>* contactsWithFields, bool 
 	for (int j = 0; j < countNew; j++) {
 		ContactWithFields* contactWithFields = contactsWithFields->GetAt(j);
 		if (!contactWithFields->processed) {
-			ContactCreate(list, &contactWithFields->contact);
+			ContactCreate(&m_list, &contactWithFields->contact);
 			changedAny = true;
 		}
 	}
@@ -825,18 +824,17 @@ bool Contacts::ContactAdd(Contact contact, BOOL save, BOOL load, CStringList* fi
 			FilterReset();
 		}
 	}
-	CListCtrl* list = (CListCtrl*)GetDlgItem(IDC_CONTACTS);
 	if (!load) {
 		bool found = false;
 		bool changedAny = false;
-		int count = list->GetItemCount();
+		int count = m_list.GetItemCount();
 		for (int i = 0; i < count; i++) {
-			Contact* pContact = (Contact*)list->GetItemData(i);
+			Contact* pContact = (Contact*)m_list.GetItemData(i);
 			CString compareNumber = !oldNumber.IsEmpty() ? oldNumber : contact.number;
 			if (pContact->number == compareNumber) {
 				found = true;
 				pContact->candidate = false;
-				bool changed = ContactUpdate(list, i, pContact, &contact, fields);
+				bool changed = ContactUpdate(&m_list, i, pContact, &contact, fields);
 				if (changed) {
 					changedAny = true;
 				}
@@ -852,7 +850,7 @@ bool Contacts::ContactAdd(Contact contact, BOOL save, BOOL load, CStringList* fi
 			return true;
 		}
 	}
-	ContactCreate(list, &contact, !load);
+	ContactCreate(&m_list, &contact, !load);
 	if (save) {
 		ContactsSave();
 	}
@@ -864,9 +862,8 @@ bool Contacts::ContactAdd(Contact contact, BOOL save, BOOL load, CStringList* fi
 
 void Contacts::ContactDelete(int i)
 {
-	CListCtrl* list = (CListCtrl*)GetDlgItem(IDC_CONTACTS);
-	Contact* contact = (Contact*)list->GetItemData(i);
-	list->DeleteItem(i);
+	Contact* contact = (Contact*)m_list.GetItemData(i);
+	m_list.DeleteItem(i);
 	ContactDeleteRaw(contact);
 }
 
@@ -890,10 +887,9 @@ void Contacts::ContactsSave()
 	xml.AddElem(_T("contacts"));
 	xml.IntoElem();
 
-	CListCtrl* list = (CListCtrl*)GetDlgItem(IDC_CONTACTS);
-	int count = list->GetItemCount();
+	int count = m_list.GetItemCount();
 	for (int i = 0; i < count; i++) {
-		Contact* pContact = (Contact*)list->GetItemData(i);
+		Contact* pContact = (Contact*)m_list.GetItemData(i);
 		xml.AddElem(_T("contact"));
 		xml.AddAttrib(_T("name"), pContact->name);
 		xml.AddAttrib(_T("number"), pContact->number);
@@ -1171,18 +1167,17 @@ void Contacts::PresenceReset(Contact* pContact)
 	if (IsFiltered()) {
 		FilterReset();
 	}
-	CListCtrl* list = (CListCtrl*)GetDlgItem(IDC_CONTACTS);
-	int n = list->GetItemCount();
+	int n = m_list.GetItemCount();
 	for (int i = 0; i < n; i++) {
-		Contact* contact = (Contact*)list->GetItemData(i);
+		Contact* contact = (Contact*)m_list.GetItemData(i);
 		if (!pContact || pContact == contact) {
 			if (contact->image != MSIP_CONTACT_ICON_DEFAULT) {
 				contact->info.Empty();
-				list->SetItemText(i, 2, _T(""));
+				m_list.SetItemText(i, 2, _T(""));
 			}
 			contact->image = MSIP_CONTACT_ICON_DEFAULT;
 			contact->ringing = false;
-			list->SetItem(i, 0, LVIF_IMAGE, 0, contact->image + (contact->starred ? 7 : 0), 0, 0, 0);
+			m_list.SetItem(i, 0, LVIF_IMAGE, 0, contact->image + (contact->starred ? 7 : 0), 0, 0, 0);
 		}
 	}
 }
@@ -1190,7 +1185,6 @@ void Contacts::PresenceReset(Contact* pContact)
 void Contacts::PresenceReceived(CString* buddyNumber, int image, bool ringing, CString* info, bool fromUsersDirectory)
 {
 	bool blink = false;
-	CListCtrl* list = (CListCtrl*)GetDlgItem(IDC_CONTACTS);
 	POSITION pos = contacts.GetHeadPosition();
 	while (pos) {
 		Contact* contact = contacts.GetNext(pos);
@@ -1214,9 +1208,9 @@ void Contacts::PresenceReceived(CString* buddyNumber, int image, bool ringing, C
 				int i;
 				findInfo.flags = LVFI_PARAM;
 				findInfo.lParam = (LPARAM)contact;
-				if ((i = list->FindItem(&findInfo)) != -1) {
-					list->SetItem(i, 0, LVIF_IMAGE, 0, contact->image + (contact->starred ? 7 : 0), 0, 0, 0);
-					list->SetItemText(i, 2, Translate(contact->info));
+				if ((i = m_list.FindItem(&findInfo)) != -1) {
+					m_list.SetItem(i, 0, LVIF_IMAGE, 0, contact->image + (contact->starred ? 7 : 0), 0, 0, 0);
+					m_list.SetItemText(i, 2, Translate(contact->info));
 				}
 			}
 		}
@@ -1234,13 +1228,12 @@ void Contacts::OnTimerContactsBlink()
 	if (!blinkTimer) {
 		return;
 	}
-	CListCtrl* list = (CListCtrl*)GetDlgItem(IDC_CONTACTS);
-	int n = list->GetItemCount();
+	int n = m_list.GetItemCount();
 	bool ringing = false;
 	for (int i = 0; i < n; i++) {
-		Contact* contact = (Contact*)list->GetItemData(i);
+		Contact* contact = (Contact*)m_list.GetItemData(i);
 		if (contact->ringing) {
-			list->SetItem(i, 0, LVIF_IMAGE, 0, blinkState ? contact->image + (contact->starred ? 7 : 0) : MSIP_CONTACT_ICON_BLANK, 0, 0, 0);
+			m_list.SetItem(i, 0, LVIF_IMAGE, 0, blinkState ? contact->image + (contact->starred ? 7 : 0) : MSIP_CONTACT_ICON_BLANK, 0, 0, 0);
 			ringing = true;
 		}
 	}
@@ -1260,11 +1253,10 @@ void Contacts::SetCanditates()
 		FilterReset();
 	}
 	GetDlgItem(IDC_FILER_VALUE)->EnableWindow(FALSE);
-	CListCtrl* list = (CListCtrl*)GetDlgItem(IDC_CONTACTS);
-	int count = list->GetItemCount();
+	int count = m_list.GetItemCount();
 	for (int i = 0; i < count; i++)
 	{
-		Contact* pContact = (Contact*)list->GetItemData(i);
+		Contact* pContact = (Contact*)m_list.GetItemData(i);
 		if (pContact->directory) {
 			pContact->candidate = true;
 		}
@@ -1275,12 +1267,11 @@ int Contacts::DeleteCanditates()
 	if (IsFiltered()) {
 		FilterReset();
 	}
-	CListCtrl* list = (CListCtrl*)GetDlgItem(IDC_CONTACTS);
-	int count = list->GetItemCount();
+	int count = m_list.GetItemCount();
 	int deleted = 0;
 	for (int i = 0; i < count; i++)
 	{
-		Contact* pContact = (Contact*)list->GetItemData(i);
+		Contact* pContact = (Contact*)m_list.GetItemData(i);
 		if (pContact->candidate) {
 			ContactDelete(i);
 			count--;

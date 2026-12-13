@@ -19,7 +19,7 @@
 #include "stdafx.h"
 #include "microsip.h"
 #include "AddDlg.h"
-#include "mainDlg.h"
+#include "MainDlg.h"
 #include "langpack.h"
 
 AddDlg::AddDlg(CWnd* pParent /*=NULL*/)

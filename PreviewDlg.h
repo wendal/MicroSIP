@@ -27,11 +27,11 @@
 #include <pjsua-lib/pjsua.h>
 #include <pjsua-lib/pjsua_internal.h>
 
-class Preview : public CThemeDialog
+class PreviewDlg : public CThemeDialog
 {
 public:
-    Preview(CWnd* pParent = NULL);
-    virtual ~Preview();
+    PreviewDlg(CWnd* pParent = NULL);
+    virtual ~PreviewDlg();
     enum { IDD = IDD_PREVIEW };
 
     void Start(int id);

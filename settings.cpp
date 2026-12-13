@@ -230,7 +230,8 @@ void AccountSettings::Init()
         if (iniFailed) {
             CString str;
             str.Format(_T("Failed to open file for writing %s"), iniFile);
-            throw std::runtime_error(CW2A(str, CP_UTF8));
+            AfxMessageBox(str, MB_ICONERROR);
+            exit(EXIT_FAILURE);
         }
         if (firstRun) {
             if (!isPortable) {
@@ -864,6 +865,11 @@ void AccountSettings::SettingsLoad(CString filename)
         updatesInterval = _T("never");
     }
 
+    ptr = updatesUrl.GetBuffer(1024);
+    // Update check endpoint; defaults to the self-hosted CDN, override in the ini
+    GetPrivateProfileString(section, _T("updatesUrl"), _T(_GLOBAL_UPDATE_URL), ptr, 1024, filename);
+    updatesUrl.ReleaseBuffer();
+
     // load ini settings
 
     ptr = str.GetBuffer(256);
@@ -1074,7 +1080,12 @@ void AccountSettings::SettingsLoad(CString filename)
     GetPrivateProfileString(section, _T("skipMakeActivePrompt"), NULL, ptr, 256, filename);
     str.ReleaseBuffer();
     skipMakeActivePrompt = _wtoi(str);
-
+    
+    ptr = str.GetBuffer(256);
+    GetPrivateProfileString(section, _T("skipExternalLinkPrompt"), NULL, ptr, 256, filename);
+    str.ReleaseBuffer();
+    skipExternalLinkPrompt = _wtoi(str);
+    
     ptr = str.GetBuffer(256);
     GetPrivateProfileString(section, _T("enableShortcuts"), NULL, ptr, 256, filename);
     str.ReleaseBuffer();
@@ -1186,6 +1197,7 @@ void AccountSettings::SettingsSave(CString filename)
     WritePrivateProfileString(section, _T("multiMonitor"), multiMonitor ? _T("1") : _T("0"), filename);
     WritePrivateProfileString(section, _T("networkChanges"), networkChanges ? _T("1") : _T("0"), filename);
     WritePrivateProfileString(section, _T("updatesInterval"), updatesInterval, filename);
+    WritePrivateProfileString(section, _T("updatesUrl"), updatesUrl, filename);
 
     // save ini settings
 
@@ -1288,6 +1300,8 @@ void AccountSettings::SettingsSave(CString filename)
     WritePrivateProfileString(section, _T("alwaysOnTop"), str, filename);
     str.Format(_T("%d"), skipMakeActivePrompt);
     WritePrivateProfileString(section, _T("skipMakeActivePrompt"), str, filename);
+    str.Format(_T("%d"), skipExternalLinkPrompt);
+    WritePrivateProfileString(section, _T("skipExternalLinkPrompt"), str, filename);
 
     WritePrivateProfileString(section, _T("enableShortcuts"), enableShortcuts ? _T("1") : _T("0"), filename);
     WritePrivateProfileString(section, _T("shortcutsBottom"), shortcutsBottom ? _T("1") : _T("0"), filename);

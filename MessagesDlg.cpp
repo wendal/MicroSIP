@@ -17,11 +17,11 @@
  */
 
 #include "stdafx.h"
+#include "MainDlg.h"
 #include "MessagesDlg.h"
+#include "TransferDlg.h"
 #include "microsip.h"
-#include "mainDlg.h"
 #include "settings.h"
-#include "Transfer.h"
 #include "langpack.h"
 
 static DWORD CALLBACK MEditStreamOutCallback(DWORD_PTR dwCookie, LPBYTE pbBuff, LONG cb, LONG* pcb)
@@ -85,6 +85,10 @@ void MessagesDlg::DoDataExchange(CDataExchange* pDX)
     DDX_Control(pDX, IDC_MESSAGES_TAB, m_messagesTab);
     DDX_Control(pDX, IDC_CALL_END, m_ButtonCall);
     DDX_Control(pDX, IDC_END, m_ButtonEnd);
+    DDX_Control(pDX, IDC_CONFERENCE, m_buttonConference);
+    DDX_Control(pDX, IDC_TRANSFER, m_buttonTransfer);
+    DDX_Control(pDX, IDC_HOLD, m_buttonHold);
+    DDX_Control(pDX, IDC_MESSAGES_LIST, m_richEditList);
 }
 
 BOOL MessagesDlg::OnInitDialog()
@@ -98,7 +102,7 @@ BOOL MessagesDlg::OnInitDialog()
     AutoMove(IDC_TRANSFER, 100, 0, 0, 0);
     AutoMove(IDC_HOLD, 100, 0, 0, 0);
     AutoMove(IDC_END, 100, 0, 0, 0);
-    AutoMove(IDC_MESSAGES_LIST, 0, 0, 100, 80);
+    AutoMove(m_richEditList.GetSafeHwnd(), 0, 0, 100, 80);
     AutoMove(IDC_MESSAGE, 0, 80, 100, 20);
     lastCall = NULL;
 
@@ -139,11 +143,10 @@ BOOL MessagesDlg::OnInitDialog()
     lf.lfHeight = -MulDiv(14, dpiY, 96);
     fontMessage.CreateFontIndirect(&lf);
 
-    CRichEditCtrl* richEditList = (CRichEditCtrl*)GetDlgItem(IDC_MESSAGES_LIST);
-    richEditList->SetEventMask(richEditList->GetEventMask() | ENM_MOUSEEVENTS | ENM_LINK);
-    richEditList->SetUndoLimit(0);
-    richEditList->SetFont(&fontList);
-    richEditList->SetAutoURLDetect();
+    m_richEditList.SetEventMask(m_richEditList.GetEventMask() | ENM_MOUSEEVENTS | ENM_LINK);
+    m_richEditList.SetUndoLimit(0);
+    m_richEditList.SetFont(&fontList);
+    m_richEditList.SetAutoURLDetect();
     CRichEditCtrl* richEdit = (CRichEditCtrl*)GetDlgItem(IDC_MESSAGE);
     richEdit->SetEventMask(richEdit->GetEventMask() | ENM_KEYEVENTS);
     richEdit->SetFont(&fontMessage);
@@ -158,7 +161,7 @@ BOOL MessagesDlg::OnInitDialog()
 
     m_hIconHold = LoadImageIcon(IDI_HOLD, 16, 16);
     m_hIconResume = LoadImageIcon(IDI_RESUME, 16, 16);
-    ((CButton*)GetDlgItem(IDC_HOLD))->SetIcon(m_hIconHold);
+    m_buttonHold.SetIcon(m_hIconHold);
 
     MENUITEMINFO mii;
     mii.cbSize = sizeof(MENUITEMINFO);
@@ -337,7 +340,7 @@ void MessagesDlg::SetWindowTitle(const MessagesContact& messagesContact)
     }
     else {
         CString str;
-        str.Format(_T("%s – %s"), messagesContact.name, messagesContact.numberShort);
+        str.Format(_T("%s \x2013 %s"), messagesContact.name, messagesContact.numberShort);
         SetWindowText(str);
     }
 }
@@ -550,7 +553,7 @@ void MessagesDlg::OnChangeTab(pjsua_call_info* p_call_info, call_user_data* user
             }
             else {
                 CString str;
-                str.Format(_T("%s – %s"), messagesContact->name, messagesContact->numberShort);
+                str.Format(_T("%s \x2013 %s"), messagesContact->name, messagesContact->numberShort);
                 mainDlg->pageDialer->SetNumber(str, 1);
             }
         }
@@ -562,13 +565,12 @@ void MessagesDlg::OnChangeTab(pjsua_call_info* p_call_info, call_user_data* user
         }
     }
     if (init) {
-        CRichEditCtrl* richEditList = (CRichEditCtrl*)GetDlgItem(IDC_MESSAGES_LIST);
         CString messages = messagesContact->messages;
         EDITSTREAM es;
         es.dwCookie = (DWORD_PTR)&messages;
         es.pfnCallback = MEditStreamInCallback;
-        richEditList->StreamIn(SF_RTF, es);
-        richEditList->PostMessage(WM_VSCROLL, SB_BOTTOM, 0);
+        m_richEditList.StreamIn(SF_RTF, es);
+        m_richEditList.PostMessage(WM_VSCROLL, SB_BOTTOM, 0);
         CRichEditCtrl* richEdit = (CRichEditCtrl*)GetDlgItem(IDC_MESSAGE);
         richEdit->SetWindowText(messagesContact->message);
         int nEnd = richEdit->GetTextLengthEx(GTL_NUMCHARS);
@@ -579,11 +581,10 @@ void MessagesDlg::OnChangeTab(pjsua_call_info* p_call_info, call_user_data* user
 void MessagesDlg::OnTcnSelchangeTab(NMHDR* pNMHDR, LRESULT* pResult)
 {
     OnChangeTab();
-    CButton* buttonHold = (CButton*)GetDlgItem(IDC_HOLD);
     WINDOWINFO wndInfo;
-    buttonHold->GetWindowInfo(&wndInfo);
+    m_buttonHold.GetWindowInfo(&wndInfo);
     bool isButtonVisisble = wndInfo.dwStyle & WS_VISIBLE;
-    if (isButtonVisisble && buttonHold->GetCheck()) {
+    if (isButtonVisisble && m_buttonHold.GetCheck()) {
         OnBnClickedHold();
     }
     * pResult = 0;
@@ -640,9 +641,9 @@ BOOL MessagesDlg::CloseTab(int i, BOOL safe)
     count--;
     delete messagesContact;
     if (!count) {
-        GetDlgItem(IDC_MESSAGES_LIST)->SetWindowText(_T(""));
+        m_richEditList.SetWindowText(_T(""));
         GetDlgItem(IDC_MESSAGE)->SetWindowText(_T(""));
-        GetDlgItem(IDC_CALL_END)->ShowWindow(SW_HIDE);
+        m_ButtonCall.ShowWindow(SW_HIDE);
         GetDlgItem(IDC_VIDEO_CALL)->ShowWindow(SW_HIDE);
         m_messagesTab.ShowWindow(SW_HIDE);
         GetDlgItem(IDC_LAST_CALL)->EnableWindow(FALSE);
@@ -708,6 +709,7 @@ pjsua_call_id MessagesDlg::PerformCall(CString number, bool hasVideo, pj_status_
         pjsua_call_setting_default(&call_setting);
         call_setting.flag = 0;
         call_setting.vid_cnt = hasVideo ? 1 : 0;
+        call_setting.txt_cnt = 0;
 
         pj_pool_t* pool = nullptr;
         pjsua_msg_data msg_data;
@@ -754,6 +756,9 @@ pjsua_call_id MessagesDlg::PerformCall(CString number, bool hasVideo, pj_status_
         return call_id;
     } while (false);
     if (user_data) {
+        statistics.deleteUserDataTime = GetTickCount64();
+        statistics.deleteUserDataId = 1;
+        statistics.deleteUserData = (int)user_data;
         delete user_data;
     }
     return PJSUA_INVALID_ID;
@@ -770,6 +775,9 @@ MessagesContact* MessagesDlg::StartCall(bool hasVideo, call_user_data* user_data
     MessagesContact* messagesContact = GetMessageContact();
     if (!messagesContact || messagesContact->callId != -1) {
         if (user_data) {
+            statistics.deleteUserDataTime = GetTickCount64();
+            statistics.deleteUserDataId = 2;
+            statistics.deleteUserData = (int)user_data;
             delete user_data;
         }
         return nullptr;
@@ -794,6 +802,9 @@ MessagesContact* MessagesDlg::StartCall(bool hasVideo, call_user_data* user_data
     }
     else if (user_data->hidden) {
         // just in case, we must never get here
+        statistics.deleteUserDataTime = GetTickCount64();
+        statistics.deleteUserDataId = 3;
+        statistics.deleteUserData = (int)user_data;
         delete user_data;
         return nullptr;
     }
@@ -828,32 +839,46 @@ MessagesContact* MessagesDlg::StartCall(bool hasVideo, call_user_data* user_data
     else {
         user_data = nullptr; // the old object is deleted
         if (status != PJ_ERESOLVE && status != PJSIP_ERRNO_START_PJSIP) {
+            CString message;
             CString descr;
-            CString message = MSIP::GetErrorMessage(status, descr);
-            if (message.IsEmpty() || PJ_STATUS_TO_OS(status) == ERROR_INVALID_PARAMETER) {
-                message = Translate(_T("Microphone access is blocked. Please check your antivirus settings or security software."));
-            }
-            else if (message == _T("Undefined external error.")) {
-                ShellExecuteW(
-                    NULL,
-                    L"open",
-                    L"ms-settings:privacy-microphone",
-                    NULL,
-                    NULL,
-                    SW_SHOWNORMAL
-                );
-                message = Translate(_T("Microphone access is turned off. Enable it in Windows Settings."));
-            }
-            else if (status == PJMEDIA_EAUD_NODEFDEV) {
+            PCWSTR icon = TD_ERROR_ICON;
+            if (status == PJMEDIA_EAUD_NODEFDEV) {
                 message = Translate(_T("Microphone and speakers are required."));
                 descr = Translate(_T("No microphone or audio output device was detected. Please connect them to make calls."));
+                icon = TD_INFORMATION_ICON;
+            }
+            else if (status == PJ_ETOOMANY) {
+                message = Translate(_T("Unable to start a new call."));
+                descr = Translate(_T("The maximum number of calls has been reached. Please try again in a moment."));
+                icon = TD_WARNING_ICON;
+            }
+            else {
+                message = MSIP::GetErrorMessage(status, descr);
+                if (message.IsEmpty() || PJ_STATUS_TO_OS(status) == ERROR_INVALID_PARAMETER) {
+                    message = Translate(_T("Microphone access is blocked."));
+                    descr = Translate(_T("Please check your antivirus or security software settings to make sure MicroSIP is allowed to access the microphone."));
+                    icon = TD_WARNING_ICON;
+                }
+                else if (message == _T("Undefined external error.")) {
+                    ShellExecuteW(
+                        NULL,
+                        L"open",
+                        L"ms-settings:privacy-microphone",
+                        NULL,
+                        NULL,
+                        SW_SHOWNORMAL
+                    );
+                    message = Translate(_T("Microphone access for desktop apps is disabled."));
+                    descr = Translate(_T("To make calls, enable microphone access for desktop apps in Windows Settings."));
+                    icon = TD_WARNING_ICON;
+                }
             }
             TaskDialog(mainDlg->GetSafeHwnd(), NULL,
                 _T(_GLOBAL_NAME_NICE),
                 message,
                 descr,
                 TDCBF_OK_BUTTON,
-                TD_INFORMATION_ICON, NULL);
+                icon, NULL);
         }
     }
     return nullptr;
@@ -877,7 +902,6 @@ void MessagesDlg::OnEndCall(pjsua_call_info* call_info, call_user_data* user_dat
 {
     SIPURI sipuri;
     ParseCallSIPURI(call_info, user_data, sipuri);
-
     CString numberLocal = sipuri.user;
     if (numberLocal.IsEmpty()) {
         numberLocal = sipuri.domain;
@@ -1049,8 +1073,8 @@ void MessagesDlg::OnEndCall(pjsua_call_info* call_info, call_user_data* user_dat
     mainDlg->pageDialer->SetName();
 
 #ifdef _GLOBAL_VIDEO
-    if (mainDlg->previewWin && !GetCallsCount()) {
-        mainDlg->previewWin->PostMessage(WM_CLOSE);
+    if (mainDlg->previewDlg && !GetCallsCount()) {
+        mainDlg->previewDlg->PostMessage(WM_CLOSE);
     }
 #endif
     mainDlg->UpdateWindowText(_T("-"));
@@ -1105,16 +1129,16 @@ void MessagesDlg::UpdateCallButton(BOOL active, pjsua_call_info* call_info, call
     if (active) {
         if (call_info && call_info->role == PJSIP_ROLE_UAS &&
             (call_info->state == PJSIP_INV_STATE_INCOMING || call_info->state == PJSIP_INV_STATE_EARLY)) {
-            GetDlgItem(IDC_CALL_END)->ShowWindow(SW_SHOW);
-            GetDlgItem(IDC_CALL_END)->SetWindowText(Translate(_T("Answer")));
+            m_ButtonCall.ShowWindow(SW_SHOW);
+            m_ButtonCall.SetWindowText(Translate(_T("Answer")));
         }
         else {
-            GetDlgItem(IDC_CALL_END)->ShowWindow(SW_HIDE);
+            m_ButtonCall.ShowWindow(SW_HIDE);
         }
     }
     else {
-        GetDlgItem(IDC_CALL_END)->SetWindowText(Translate(_T("Call")));
-        GetDlgItem(IDC_CALL_END)->ShowWindow(SW_SHOW);
+        m_ButtonCall.SetWindowText(Translate(_T("Call")));
+        m_ButtonCall.ShowWindow(SW_SHOW);
     }
 #ifdef _GLOBAL_VIDEO
     if (accountSettings.disableVideo) {
@@ -1125,12 +1149,12 @@ void MessagesDlg::UpdateCallButton(BOOL active, pjsua_call_info* call_info, call
     }
 #endif
 
-    GetDlgItem(IDC_END)->ShowWindow(!active ? SW_HIDE : SW_SHOW);
+    m_ButtonEnd.ShowWindow(!active ? SW_HIDE : SW_SHOW);
     UpdateHoldButton(call_info);
     UpdateRecButton(user_data);
     if (!active) {
         if (mainDlg->transferDlg) {
-            mainDlg->transferDlg->OnClose();
+            mainDlg->transferDlg->DestroyWindow();
         }
         ::SendMessage(m_hWnd, WM_CANCELMODE, 0, 0);
     }
@@ -1145,9 +1169,6 @@ void MessagesDlg::UpdateHoldButton(pjsua_call_info* call_info)
     bool hasActions = false;
     bool hasHold = false;
     bool onHold = false;
-    CButton* buttonTransfer = (CButton*)GetDlgItem(IDC_TRANSFER);
-    CButton* buttonConference = (CButton*)GetDlgItem(IDC_CONFERENCE);
-    CButton* buttonHold = (CButton*)GetDlgItem(IDC_HOLD);
     if (messagesContact->callId != -1 && call_info) {
         if (messagesContact->callId != call_info->id) {
             return;
@@ -1169,35 +1190,35 @@ void MessagesDlg::UpdateHoldButton(pjsua_call_info* call_info)
     }
     //--
     if (hasActions) {
-        buttonTransfer->ShowWindow(SW_SHOW);
-        buttonConference->ShowWindow(SW_SHOW);
+        m_buttonTransfer.ShowWindow(SW_SHOW);
+        m_buttonConference.ShowWindow(SW_SHOW);
         mainDlg->pageDialer->m_ButtonTransfer.EnableWindow(TRUE);
     }
     else {
-        buttonTransfer->ShowWindow(SW_HIDE);
-        buttonConference->ShowWindow(SW_HIDE);
+        m_buttonTransfer.ShowWindow(SW_HIDE);
+        m_buttonConference.ShowWindow(SW_HIDE);
         mainDlg->pageDialer->m_ButtonTransfer.EnableWindow(FALSE);
     }
     mainDlg->pageDialer->EnableButtonCONF(hasActions);
     //--
     if (hasHold) {
-        buttonHold->ShowWindow(SW_SHOW);
+        m_buttonHold.ShowWindow(SW_SHOW);
         mainDlg->pageDialer->m_ButtonHold.EnableWindow(TRUE);
     }
     else {
-        buttonHold->ShowWindow(SW_HIDE);
+        m_buttonHold.ShowWindow(SW_HIDE);
         mainDlg->pageDialer->m_ButtonHold.EnableWindow(FALSE);
     }
     //--
     if (onHold) {
-        buttonHold->SetCheck(TRUE);
-        buttonHold->SetIcon(m_hIconResume);
+        m_buttonHold.SetCheck(TRUE);
+        m_buttonHold.SetIcon(m_hIconResume);
         mainDlg->pageDialer->m_ButtonHold.SetCheck(TRUE);
         mainDlg->pageDialer->m_ButtonHold.SetIcon(mainDlg->pageDialer->m_hIconResume);
     }
     else {
-        buttonHold->SetCheck(FALSE);
-        buttonHold->SetIcon(m_hIconHold);
+        m_buttonHold.SetCheck(FALSE);
+        m_buttonHold.SetIcon(m_hIconHold);
         mainDlg->pageDialer->m_ButtonHold.SetCheck(FALSE);
         mainDlg->pageDialer->m_ButtonHold.SetIcon(mainDlg->pageDialer->m_hIconHold);
     }
@@ -1279,7 +1300,7 @@ void MessagesDlg::AddMessage(MessagesContact* messagesContact, CString message, 
     CRichEditCtrl richEdit;
     MessagesContact* messagesContactSelected = GetMessageContact();
 
-    CRichEditCtrl* richEditList = (CRichEditCtrl*)GetDlgItem(IDC_MESSAGES_LIST);
+    CRichEditCtrl* richEditList = &m_richEditList;
     if (messagesContactSelected != messagesContact) {
         CRect rect;
         rect.left = 0;
@@ -1428,13 +1449,47 @@ void MessagesDlg::OnEnLink(NMHDR* pNMHDR, LRESULT* pResult)
 {
     ENLINK* pEnLink = reinterpret_cast<ENLINK*>(pNMHDR);
     if (pEnLink->msg == WM_LBUTTONUP) {
-        CRichEditCtrl* richEditList = (CRichEditCtrl*)GetDlgItem(IDC_MESSAGES_LIST);
-        CHARRANGE cr;
-        richEditList->GetSel(cr);
-        richEditList->SetSel(pEnLink->chrg);
-        CString url = richEditList->GetSelText();
-        richEditList->SetSel(cr);
-        MSIP::OpenURL(url);
+        CString url;
+        m_richEditList.GetTextRange(
+            pEnLink->chrg.cpMin,
+            pEnLink->chrg.cpMax,
+            url
+        );
+        if (!url.IsEmpty()) {
+            if (!accountSettings.skipExternalLinkPrompt) {
+                CString str;
+                str = Translate(L"You are about to open an external link. External websites may be unsafe or fraudulent. Proceed only if you trust the source and recognize the destination.");
+                str += L"\r\n\r\n" + url;
+                BOOL checked = FALSE;
+                TASKDIALOGCONFIG config = {};
+                config.cbSize = sizeof(config);
+                config.hwndParent = GetSafeHwnd();
+                config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION;
+                config.dwCommonButtons = TDCBF_OK_BUTTON | TDCBF_CANCEL_BUTTON;
+                config.pszWindowTitle = _T(_GLOBAL_NAME_NICE);
+                config.pszMainInstruction = Translate(L"Open External Link");
+                config.pszContent = str;
+                config.pszMainIcon = TD_WARNING_ICON;
+                config.pszFooter = Translate(L"MicroSIP does not verify or endorse external messages or links.");
+                config.pszVerificationText = Translate(L"Don't show this message again");
+                config.pfCallback = NULL;
+                int button = 0;
+                HRESULT hr = TaskDialogIndirect(&config, &button, NULL, &checked);
+                if (hr == S_OK) {
+                    if (button == 2) {
+                        return;
+                    }
+                    if (checked) {
+                        accountSettings.skipExternalLinkPrompt = true;
+                        mainDlg->AccountSettingsPendingSave();
+                    }
+                    MSIP::OpenURL(url);
+                }
+            }
+            else {
+                MSIP::OpenURL(url);
+            }
+        }
     }
 }
 
@@ -1449,10 +1504,10 @@ BOOL MessagesDlg::SendInstantMessage(MessagesContact* messagesContact, CString m
             pj_pool_t* pool = nullptr;
             pjsua_msg_data msg_data;
             msip_msg_data_init(pool, acc_id, msg_data);
-            char* buf = MSIP::WideCharToPjStr(message);
-            status = pjsua_im_send(acc_id, &pj_uri, NULL, &pj_str(buf), &msg_data, NULL);
+            pj_str_t pj_message = MSIP::StrToPjStr(message);
+            status = pjsua_im_send(acc_id, &pj_uri, NULL, &pj_message, &msg_data, NULL);
             free(pj_uri.ptr);
-            free(buf);
+            free(pj_message.ptr);
             pj_pool_safe_release(&pool);
         }
         else {
@@ -1577,22 +1632,18 @@ bool MessagesDlg::CallAction(int action, CString number, pjsua_call_id forward_c
                 pjsua_msg_data msg_data;
                 pjsua_msg_data_init(&msg_data);
                 pjsip_generic_string_hdr subject;
-                pj_str_t hvalue, hname;
-                hname = pj_str("Contact");
-                char* buf = MSIP::WideCharToPjStr(numberFormated);
-                pj_strset2(&hvalue, buf);
-                pjsip_generic_string_hdr_init2(&subject, &hname, &hvalue);
+                pj_str_t pj_number = MSIP::StrToPjStr(numberFormated);
+                pjsip_generic_string_hdr_init2(&subject, &pj_str("Contact"), &pj_number);
                 pj_list_push_back(&msg_data.hdr_list, &subject);
                 pjsua_call_info call_info;
                 if (pjsua_call_get_info(forward_call_id, &call_info) == PJ_SUCCESS) {
                     pjsip_generic_string_hdr diversion;
-                    hname = pj_str("Diversion");
-                    hvalue = call_info.local_info;
-                    pjsip_generic_string_hdr_init2(&diversion, &hname, &hvalue);
+                    pj_str_t hvalue, hname;
+                    pjsip_generic_string_hdr_init2(&diversion, &pj_str("Diversion"), &call_info.local_info);
                     pj_list_push_back(&msg_data.hdr_list, &diversion);
                 }
                 pj_status_t status = pjsua_call_answer(forward_call_id, 302, NULL, &msg_data);
-                free(buf);
+                free(pj_number.ptr);
                 if (status == PJ_SUCCESS) {
                     return true;
                 }
@@ -1663,9 +1714,9 @@ bool MessagesDlg::CallAction(int action, CString number, pjsua_call_id forward_c
                         msip_call_dial_dtmf(messagesContactSelected->callId, str, true);
                     }
                     else {
-                        char* buf = MSIP::WideCharToPjStr(numberFormated);
-                        pjsua_call_xfer(messagesContactSelected->callId, &pj_str(buf), NULL);
-                        free(buf);
+                        pj_str_t pj_number = MSIP::StrToPjStr(numberFormated);
+                        pjsua_call_xfer(messagesContactSelected->callId, &pj_number, NULL);
+                        free(pj_number.ptr);
                     }
                 }
                 return true;
@@ -2100,14 +2151,12 @@ int MessagesDlg::GetCallsCount(bool withIncoming, bool onlyActive)
 
 void MessagesDlg::OnCopy()
 {
-    CRichEditCtrl* richEditList = (CRichEditCtrl*)GetDlgItem(IDC_MESSAGES_LIST);
-    richEditList->Copy();
+    m_richEditList.Copy();
 }
 
 void MessagesDlg::OnSelectAll()
 {
-    CRichEditCtrl* richEditList = (CRichEditCtrl*)GetDlgItem(IDC_MESSAGES_LIST);
-    richEditList->SetSel(0, -1);
+    m_richEditList.SetSel(0, -1);
 }
 
 void MessagesDlg::OnBnClickedCloseAll()

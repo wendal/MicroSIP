@@ -1,6 +1,6 @@
-# Building MicroSIP 3.23.5 from source
+# Building MicroSIP 3.23.7 from source
 
-The official release archive (`MicroSIP-3.23.5-src.7z`, downloadable from
+The official release archive (`MicroSIP-3.23.7-src.7z`, downloadable from
 <https://www.microsip.org/source>) contains **only the application sources**.
 `microsip.vcxproj` expects to sit next to a full dependency tree:
 
@@ -9,7 +9,7 @@ The official release archive (`MicroSIP-3.23.5-src.7z`, downloadable from
 ├─ build/vs/pjproject-vs14-common-config.props   (imported by microsip.vcxproj)
 ├─ third_party/…                                 (pjsip headers, SQLiteCpp, libs)
 ├─ lib/                                          (static libs)
-└─ MicroSIP-3.23.5-src/                         (this repository)
+└─ MicroSIP-3.23.7-src/                         (this repository)
 ```
 
 Upstream ships none of it — the project page states:
@@ -26,7 +26,7 @@ This document records how the tree was reconstructed and how to rebuild it.
 Everything the build needs is **inside** the repository:
 
 ```
-MicroSIP-3.23.5-src\
+MicroSIP-3.23.7-src\
 ├─ build\               the build pipeline (details in build\README.md)
 │  ├─ build.ps1         single entry point
 │  ├─ steps\            00-check-toolchain … 04-app
@@ -235,7 +235,7 @@ static one.
    microsip.vcxproj /t:Build /p:Configuration=Debug /p:Platform=Win32 /m /v:m /nologo
 ```
 
-Output: `Debug\microsip.exe` (x86, 16.7 MB, file version 3.23.5).
+Output: `Debug\microsip.exe` (x86, 16.8 MB, file version 3.23.7).
 
 **All four configurations link**, because the pipeline builds the pjproject
 library itself — for `x64` and `Win32`, `Debug` and `Release`:
@@ -622,7 +622,7 @@ while building.
 
 ```powershell
 git clone <this repository>
-cd MicroSIP-3.23.5-src
+cd MicroSIP-3.23.7-src
 .\build\build.ps1
 ```
 
@@ -647,16 +647,17 @@ directly after a clone:
 ```
    [ok]   src/bcg729.zip  (221,819 bytes)
    [ok]   src/MicroSIP-3.23.5-src.7z  (438,999 bytes)
+   [ok]   src/MicroSIP-3.23.7-src.7z  (436,345 bytes)
    [ok]   src/openssl-3.0.15.zip  (18,271,384 bytes)
    [ok]   src/opus-1.3.1.zip  (4,806,880 bytes)
    [ok]   src/pjproject-2.17.zip  (13,221,124 bytes)
    [ok]   src/SQLiteCpp-3.4.0.zip  (2,911,290 bytes)
 
-RESULT: all 6 vendored archives match the manifest.
+RESULT: all 7 vendored archives match the manifest.
 ```
 
 The archives live in the local git-lfs object store
-(`.git\lfs\objects`, about 38 MB for the six of them). The repository has two
+(`.git\lfs\objects`, about 40 MB for the seven of them). The repository has two
 remotes — `gitee` (primary) and `origin` (backup); `git push` uploads the lfs
 objects through the pre-push hook, and a clone on the other side gets the
 real files instead of the pointer stubs.
@@ -978,3 +979,79 @@ NOT found anywhere in upstream : 0  <-- these would be author-only APIs
 library always come from the same release. The header tree is derived from
 the vendored archive, and the library is compiled from that same archive —
 there is no prebuilt artefact left that could disagree with them.
+---
+
+## 15. Updating the application sources to 3.23.7
+
+The application sources were updated from the official `MicroSIP-3.23.7-src.7z`
+release, which is vendored in `third_party\src\` (SHA-256 in `MANIFEST.txt`).
+
+The update is a **three-way merge**, not a file copy: the working tree carried
+local patches on top of 3.23.5, and eight of those files also changed upstream.
+
+| role | tree |
+|---|---|
+| base | upstream 3.23.5 (`third_party\src\MicroSIP-3.23.5-src.7z`) |
+| ours | the repository working tree |
+| theirs | upstream 3.23.7 (`third_party\src\MicroSIP-3.23.7-src.7z`) |
+
+Only eight files differ between the repository and upstream 3.23.5 - `const.h`,
+`global.cpp`, `global.h`, `mainDlg.cpp`, `mainDlg.h`, `microsip.vcxproj`,
+`settings.cpp` and `settings.h` - and all eight changed upstream as well, so they
+were merged with `git merge-file`. Exactly one conflict came out, the
+`CmainDlg` -> `MainDlg` rename inside `CheckUpdates`, and it was resolved by hand.
+The remaining 30 changed files were taken from upstream verbatim, 6 were added
+and 6 deleted.
+
+### 15.1 What upstream changed
+
+* `CmainDlg` became `MainDlg`, `Preview` became `PreviewDlg` (`Preview.cpp/h` ->
+  `PreviewDlg.cpp/h`), `Transfer` became `TransferDlg` (`Transfer.cpp/h` ->
+  `TransferDlg.cpp/h`). The project file lists `MainDlg.cpp` while the file on
+  disk is still `mainDlg.cpp`; Windows is case-insensitive, so it links.
+* `ExceptionHelper.cpp/h` is new, and `lib\VisualStylesXP.cpp/h` was dropped.
+* `StatusBar::OnGetText` returns 0 again - the `IsWritableMemory` guard that
+  3.23.5 shipped is gone upstream.
+* `MSIP::OpenURL` takes an `HWND`, `mainDlg.h` replaced `player_eof_data*` with a
+  `pjsua_player_id`, `global.h` gained `UM_WORKER_ERROR` and `errorStrCreateWindow`,
+  `settings.h` gained `skipExternalLinkPrompt`, `main.rc` uses the symbolic
+  `LANG_ENGLISH, SUBLANG_ENGLISH_US`.
+
+### 15.2 What was kept from the repository
+
+* `mainDlg.h`: the architecture-aware pjproject library selection and
+  `#pragma comment(lib, "opus.lib")` (§13.3).
+* `mainDlg.cpp`, `const.h`, `global.cpp`, `global.h`, `settings.cpp`, `settings.h`:
+  the self-hosted JSON update check and `strictTls` (see AGENTS.md).
+* `microsip.vcxproj`: the flattened `third_party\` include and library paths
+  (§13.1) - only upstream's item list was taken.
+* `mainDlg.cpp` keeps its UTF-8 BOM (§13.4); upstream 3.23.7 still ships it without one.
+
+`microsip-webview.vcxproj` was **not** added: this repository does not build the
+WebView2 project, and upstream's copy still references the files 3.23.7 removed
+from the main project. The `.filters` file that already existed is untouched.
+
+### 15.3 Result
+
+| Configuration | Binary | File version |
+|---|---|---|
+| `x64|Debug` | `x64\Debug\microsip.exe` (26,651,648 bytes) | 3.23.7 |
+| `x64|Release` | `x64\Release\microsip.exe` (10,434,560 bytes) | 3.23.7 |
+| `Win32|Debug` | `Debug\microsip.exe` (16,762,880 bytes) | 3.23.7 |
+| `Win32|Release` | `Release\microsip.exe` (5,872,640 bytes) | 3.23.7 |
+
+### 15.4 Verification
+
+* `build\build.ps1` - the whole pipeline, both platforms, both configurations: OK.
+* `tools\verify-app.ps1` on all four binaries: OK (window, 10 threads, `call_log.db`).
+* `tools\verify-tls.ps1` x64 Debug and Release: a real SIP-over-TLS transport is created.
+* `tools\verify-openssl.ps1` Debug: OK.
+* `tools\verify-manifest.ps1`: all 7 vendored archives match.
+* `dumpbin /dependents`: neither binary imports `msvcrt*.dll` or `ucrtbase.dll`.
+
+`tools\verify-pjproject-provenance.ps1` reports 121 headers as "differing" on a
+checkout with `core.autocrlf=true`: the blobs in git are LF and match upstream byte
+for byte, the working tree is CRLF. Comparing with the line endings normalised
+gives 0 content differences and 0 missing files, so the header tree itself is
+still identical to upstream pjproject 2.17.
+

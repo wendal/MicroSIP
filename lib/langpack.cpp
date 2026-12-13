@@ -154,7 +154,6 @@ int LoadLangPack(const TCHAR *szLangPack)
 	LCID langID;
 	UINT fileCp = CP_ACP;
 
-	lstrcpy(langPack.filename,szLangPack);
 	fp = _tfopen(szLangPack,_T("rt"));
 	if(fp==NULL) return 1;
 	fgets(line,sizeof(line),fp);

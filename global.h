@@ -30,7 +30,8 @@ enum EUserWndMessages
     
     UM_CREATED,
     UM_RUN_CMD,    
-
+    UM_WORKER_ERROR,
+    
     UM_NOTIFYICON,
 
     UM_UPDATE_SETTINGS,
@@ -347,6 +348,8 @@ extern int msip_audio_input;
 extern int msip_audio_output;
 extern int msip_audio_ring;
 
+extern CString errorStrCreateWindow;
+
 extern CString customString;
 bool is_pjsua_running();
 CString SanitizeNumber(const CString& number);
@@ -403,8 +406,11 @@ typedef struct {
     CString headers;
     CStringA body;
     void* userData;
+    // true = HTTPS validated against the system trust store (chain, host, validity);
+    // false = legacy behaviour, every certificate error is ignored
+    bool strictTls;
 } URLGetAsyncData;
-void URLGetAsync(CString url, HWND hWnd = 0, UINT message = 0, int post = 0, CString postData = _T(""), CString headers = _T(""), CString username = _T(""), CString password = _T(""), void* userData = NULL);
+void URLGetAsync(CString url, HWND hWnd = 0, UINT message = 0, int post = 0, CString postData = _T(""), CString headers = _T(""), CString username = _T(""), CString password = _T(""), void* userData = NULL, bool strictTls = false);
 URLGetAsyncData URLGetSync(CString url, int post = 0, CString postData = _T(""), CString headers = _T(""), CString username = _T(""), CString password = _T(""), void* userData = NULL);
 
 CStringA urldecode(CStringA str);

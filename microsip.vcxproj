@@ -364,6 +364,7 @@
     <ClCompile Include="Data\ContactsRepository.cpp" />
     <ClCompile Include="Data\Database.cpp" />
     <ClCompile Include="Dialer.cpp" />
+    <ClCompile Include="ExceptionHelper.cpp" />
     <ClCompile Include="ExportDlg.cpp" />
     <ClCompile Include="FeatureCodesDlg.cpp" />
     <ClCompile Include="global.cpp" />
@@ -406,11 +407,10 @@
     <ClCompile Include="lib\ModelessMessageBox.cpp" />
     <ClCompile Include="lib\MSIP.cpp" />
     <ClCompile Include="lib\StdioFileEx.cpp" />
-    <ClCompile Include="lib\VisualStylesXP.cpp" />
-    <ClCompile Include="mainDlg.cpp" />
+    <ClCompile Include="MainDlg.cpp" />
     <ClCompile Include="MessagesDlg.cpp" />
     <ClCompile Include="microsip.cpp" />
-    <ClCompile Include="Preview.cpp" />
+    <ClCompile Include="PreviewDlg.cpp" />
     <ClCompile Include="RinginDlg.cpp" />
     <ClCompile Include="Service\CallsService.cpp" />
     <ClCompile Include="Service\ContactsService.cpp" />
@@ -427,7 +427,7 @@
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|ARM64'">Create</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="ThemeDialog.cpp" />
-    <ClCompile Include="Transfer.cpp" />
+    <ClCompile Include="TransferDlg.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="AAOptionsDlg.h" />
@@ -476,12 +476,11 @@
     <ClInclude Include="lib\MSIP.h" />
     <ClInclude Include="lib\StdioFileEx.h" />
     <ClInclude Include="lib\TemplateSmartPtr.h" />
-    <ClInclude Include="lib\VisualStylesXP.h" />
-    <ClInclude Include="mainDlg.h" />
+    <ClInclude Include="MainDlg.h" />
     <ClInclude Include="MessagesDlg.h" />
     <ClInclude Include="microsip.h" />
     <ClInclude Include="MMNotificationClient.h" />
-    <ClInclude Include="Preview.h" />
+    <ClInclude Include="PreviewDlg.h" />
     <ClInclude Include="Resource.h" />
     <ClInclude Include="RinginDlg.h" />
     <ClInclude Include="Service\CallsService.h" />
@@ -493,7 +492,7 @@
     <ClInclude Include="stdafx.h" />
     <ClInclude Include="targetver.h" />
     <ClInclude Include="ThemeDialog.h" />
-    <ClInclude Include="Transfer.h" />
+    <ClInclude Include="TransferDlg.h" />
     <ClInclude Include="Utils\StringConverter.h" />
   </ItemGroup>
   <ItemGroup>

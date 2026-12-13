@@ -18,7 +18,7 @@
 
 #include "stdafx.h"
 #include "ShortcutsDlg.h"
-#include "mainDlg.h"
+#include "MainDlg.h"
 #include "settings.h"
 #include "langpack.h"
 
@@ -59,10 +59,7 @@ static CString defaultActionValues[] = {
 ShortcutsDlg::ShortcutsDlg(CWnd* pParent /*=NULL*/)
     : CThemeDialog(ShortcutsDlg::IDD, pParent)
 {
-    if (!Create(IDD, pParent)) {
-        AfxMessageBox(_T("Failed to create shortcuts window"));
-        exit(0);
-    }
+    Create(IDD, pParent);
 }
 
 ShortcutsDlg::~ShortcutsDlg(void)
@@ -183,12 +180,17 @@ LRESULT ShortcutsDlg::OnInitialied(WPARAM wParam, LPARAM lParam)
 
 void ShortcutsDlg::OnDestroy()
 {
-    mainDlg->shortcutsDlg = nullptr;
+    if (mainDlg->shortcutsDlg == this) {
+        mainDlg->shortcutsDlg = nullptr;
+    }
     CThemeDialog::OnDestroy();
 }
 
 void ShortcutsDlg::PostNcDestroy()
 {
+    if (mainDlg->shortcutsDlg == this) {
+        mainDlg->shortcutsDlg = nullptr;
+    }
     CThemeDialog::PostNcDestroy();
     delete this;
 }

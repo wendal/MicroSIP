@@ -2,7 +2,7 @@
 
 #include "CListCtrl_Sortable.h"
 #include "Resource.h"
-#include "mainDlg.h"
+#include "MainDlg.h"
 
 #include <uxtheme.h>
 

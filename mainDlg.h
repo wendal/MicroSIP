@@ -70,17 +70,17 @@
 #include "Dialer.h"
 #include "Contacts.h"
 #include "Calls.h"
-#include "Preview.h"
-#include "Transfer.h"
+#include "PreviewDlg.h"
+#include "TransferDlg.h"
 #include "StatusBar.h"
 
-// CmainDlg dialog
-class CmainDlg : public CBaseDialog
+// MainDlg dialog
+class MainDlg : public CBaseDialog
 {
     // Construction
 public:
-    CmainDlg(CWnd* pParent = NULL);	// standard constructor
-    ~CmainDlg();
+    MainDlg(CWnd* pParent = NULL);	// standard constructor
+    ~MainDlg();
 
     // Dialog Data
     enum { IDD = IDD_MAIN };
@@ -95,7 +95,7 @@ public:
     int shortcutsCount = 0;
     ShortcutsDlg* shortcutsDlg = nullptr;
     MessagesDlg* messagesDlg = nullptr;
-    Transfer* transferDlg = nullptr;
+    TransferDlg* transferDlg = nullptr;
     AccountDlg* accountDlg = nullptr;
 
     Dialer* pageDialer = nullptr;
@@ -110,7 +110,7 @@ public:
     pjsua_call_id autoAnswerPlayCallId = PJSUA_INVALID_ID;
     pjsua_call_id forwardingTimerCallId = PJSUA_INVALID_ID;
 
-    player_eof_data* player_eof_data = nullptr;
+    pjsua_player_id playerId = PJSUA_INVALID_ID;
 
     CImageList imageListStatus;
     int widthAdd = 0;
@@ -141,7 +141,8 @@ public:
 
     bool CommandLine(CString params);
     void PostRunCmd(const CString& cmdLine, const CString& addParams, bool noWait = false);
-    LRESULT CmainDlg::OnRunCmd(WPARAM, LPARAM lParam);
+    LRESULT OnRunCmd(WPARAM, LPARAM lParam);
+    LRESULT OnWorkerError(WPARAM wParam, LPARAM lParam);
     void TabFocusSet() override;
     void UpdateWindowText(CString = CString(), int icon = IDI_DEFAULT, bool afterRegister = false);
     void PublishStatus(bool online = true, bool init = false);
@@ -189,7 +190,7 @@ public:
     void UpdateSoundDevicesIds();
     void PlayerStop();
 #ifdef _GLOBAL_VIDEO
-    Preview* previewWin = nullptr;
+    PreviewDlg* previewDlg = nullptr;
     int VideoCaptureDeviceId(CString name = _T(""));
     void CreatePreviewWin();
     bool CameraPermissions();
@@ -312,5 +313,5 @@ public:
     afx_msg	void OnUpdatePane(CCmdUI* pCmdUI);
 };
 
-extern CmainDlg* mainDlg;
+extern MainDlg* mainDlg;
 void on_buddy_state(pjsua_buddy_id buddy_id);

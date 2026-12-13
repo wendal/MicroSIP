@@ -18,10 +18,12 @@
  */
 
 #pragma once
-#define _GLOBAL_VERSION "3.23.5"
-#define _GLOBAL_VERSION_COMMA 3,23,5,0
-#define _GLOBAL_TIMESTAMP 1794843687
+#define _GLOBAL_VERSION "3.23.7"
+#define _GLOBAL_VERSION_COMMA 3,23,7,0
+#define _GLOBAL_TIMESTAMP 1795707591
 #define _GLOBAL_KEY "*********"
 #define _GLOBAL_VIDEO
 #define _GLOBAL_NAME "MicroSIP"
 #define _GLOBAL_COMPANY "www.microsip.org"
+// Update check endpoint (JSON); override with the ini key [Settings] updatesUrl
+#define _GLOBAL_UPDATE_URL "https://cdn18.air32.cn/files/public/microsip/update.json"

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-MicroSIP 3.23.5 — a MFC SIP softphone, packaged so that one clone builds the
+MicroSIP 3.23.7 — a MFC SIP softphone, packaged so that one clone builds the
 executable. The application sources are upstream; everything else in this
 repository exists to make `build\build.ps1` work end to end.
 
@@ -93,7 +93,63 @@ the output.
 - **Source files must keep their UTF-8 BOM.** The machine's ANSI code page is
   936 (GBK). MSVC reads a BOM-less file as ACP, so the `·` (U+00B7) and `–`
   (U+2013) literals in `mainDlg.cpp` are mis-decoded and `C4819` is emitted.
-  Upstream 3.23.5 ships `mainDlg.cpp` without the BOM; put it back.
+  Upstream 3.23.7 ships `mainDlg.cpp` without the BOM; put it back.
+- **`const.h`, `global.cpp`, `global.h`, `mainDlg.cpp`, `settings.cpp` and
+  `settings.h` carry local patches too** - they implement the self-hosted update
+  check described below (`_GLOBAL_UPDATE_URL`, the `updatesUrl` ini key,
+  `strictTls` and the JSON response parsing). Copying an upstream release over
+  them silently reverts the check to `http://update.microsip.org/softphone-update.txt`
+  and to ignoring every certificate error. Merge them instead of overwriting; the
+  patch lives in `CheckUpdates` / `OnUpdateCheckerLoaded`.
+- **Upstream 3.23.7 renamed the dialog classes and their files.** `CmainDlg` became
+  `MainDlg`, `Preview` became `PreviewDlg` (`Preview.cpp/h` -> `PreviewDlg.cpp/h`),
+  `Transfer` became `TransferDlg` (`Transfer.cpp/h` -> `TransferDlg.cpp/h`), and
+  `lib\VisualStylesXP.*` was dropped. The project file lists `MainDlg.cpp` while
+  the file on disk is still `mainDlg.cpp` - Windows is case-insensitive, so that links.
+
+## Update check — self-hosted JSON endpoint
+
+The upgrade check no longer talks to upstream's plain-text endpoint. It queries
+a self-hosted CDN over **HTTPS** and parses **JSON**.
+
+- Endpoint: `https://cdn18.air32.cn/files/public/microsip/update.json`
+  (`_GLOBAL_UPDATE_URL` in `const.h`). A machine can override it with the ini
+  key `[Settings] updatesUrl`.
+- The request appends `version`, `client`, `lang`, `type` (and `lite` for
+  non-video builds) as query parameters, so the server may answer with a
+  different package per client.
+- The response is UTF-8 JSON, see `update.json.sample`:
+
+```json
+{
+  "version": "3.23.6",
+  "url": "https://cdn18.air32.cn/files/public/microsip/3.23.6.zip",
+  "notes": "free-form release notes"
+}
+```
+
+- The download link must be **https** and either on the **same host as the
+  check URL** or under `*.microsip.org`; anything else is dropped.
+- Versions are compared segment by segment as integers, so `3.23.10` is newer
+  than `3.23.9`. Upstream used `inet_addr()` for this, which silently failed
+  for anything that was not a plain dotted quad.
+
+### `strictTls`
+
+`URLGetAsync()` gained a `strictTls` flag. Upstream ignored **every**
+certificate error on HTTPS requests (`SECURITY_FLAG_IGNORE_CERT_CN_INVALID`,
+`..._DATE_INVALID`, `..._UNKNOWN_CA`, `..._WRONG_USAGE`, `..._REVOCATION` in
+`global.cpp`), so an https request proved nothing — any self-signed
+certificate was accepted. The update check now passes `strictTls=true` so the
+response that decides "download and run this installer" is validated against
+the Windows trust store.
+
+The other caller — the users directory — keeps the permissive behaviour on
+purpose, because it is commonly pointed at an internal server with a
+self-signed certificate.
+
+The CDN certificate is issued by Let's Encrypt and rotates every 90 days, so
+**do not** pin the certificate thumbprint here; a pin would expire on its own.
 
 ## Testing and verification
 
@@ -127,7 +183,7 @@ binary works.
 - Conventional commits: `feat:`, `fix:`, `docs:`, `chore:`
 - Remotes: `gitee` (`git@gitee.com:wendal/microsip.git`) is the primary one,
   `origin` (`git@github.com:wendal/MicroSIP.git`) is a backup
-- The six large files in `third_party\src\` are **git-lfs** objects — keep the
+- The seven archives in `third_party\src\` are **git-lfs** objects — keep the
   `.gitattributes` rules intact
 
 ## Security
