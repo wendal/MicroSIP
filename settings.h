@@ -104,10 +104,13 @@ struct AccountSettings {
 	bool lastCallHasVideo;
 
 	CString updatesInterval;
+	// Update check endpoint (ini: [Settings] updatesUrl); empty means the built-in default
+	CString updatesUrl;
 
 	int activeTab;
 	bool alwaysOnTop;
 	bool skipMakeActivePrompt;
+	bool skipExternalLinkPrompt;
 	bool multiMonitor;
 	bool networkChanges;
 

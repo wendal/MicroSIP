@@ -61,7 +61,7 @@ CString AnsiToWideChar(const char* str);
 CStringA StringToPjString(const CString& str);
 pj_str_t StrToPjStr(const CString& str);
 char* WideCharToPjStr(const CString& str);
-void OpenURL(const CString& url);
+void OpenURL(const CString& url, HWND hwnd = nullptr);
 void OpenFile(const CString& filename);
 CString GetDuration(int sec, bool zero = false);
 bool IsPSTNNnmber(const CString& number);

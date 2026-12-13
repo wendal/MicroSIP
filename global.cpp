@@ -56,6 +56,7 @@ int msip_audio_ring;
 
 CList<pjmedia_port*, pjmedia_port*> DTMFTonegens;
 
+CString errorStrCreateWindow = L"Failed to create window";
 
 CString customString;
 
@@ -1028,7 +1029,12 @@ static DWORD WINAPI URLGetAsyncThread(LPVOID lpParam)
                     (dwServiceType == AFX_INET_SERVICE_HTTPS ? INTERNET_FLAG_SECURE : 0) |
                     (!strUsername.IsEmpty() && !strPassword.IsEmpty() ? INTERNET_FLAG_KEEP_CONNECTION : 0)
                 );
-                if (dwServiceType == AFX_INET_SERVICE_HTTPS) {
+                if (dwServiceType == AFX_INET_SERVICE_HTTPS && !data->strictTls) {
+                    // Legacy behaviour: ignore every certificate error (self-signed,
+                    // expired, wrong host, revocation). In strict mode we do not set
+                    // this option at all and let Schannel validate against the system
+                    // trust store - switching to https alone would not stop a man in
+                    // the middle from forging the response.
                     pFile->SetOption(INTERNET_OPTION_SECURITY_FLAGS,
                         SECURITY_FLAG_IGNORE_CERT_CN_INVALID |
                         SECURITY_FLAG_IGNORE_CERT_DATE_INVALID |
@@ -1083,7 +1089,7 @@ static DWORD WINAPI URLGetAsyncThread(LPVOID lpParam)
     return 0;
 }
 
-void URLGetAsync(CString url, HWND hWnd, UINT message, int post, CString postData, CString headers, CString username, CString password, void* userData)
+void URLGetAsync(CString url, HWND hWnd, UINT message, int post, CString postData, CString headers, CString username, CString password, void* userData, bool strictTls)
 {
     HANDLE hThread;
     URLGetAsyncData* data = new URLGetAsyncData();
@@ -1097,6 +1103,7 @@ void URLGetAsync(CString url, HWND hWnd, UINT message, int post, CString postDat
     data->username = username;
     data->password = password;
     data->userData = userData;
+    data->strictTls = strictTls;
     if (!CreateThread(NULL, 0, URLGetAsyncThread, data, 0, NULL)) {
         data->url.Empty();
         URLGetAsyncThread(data);
@@ -1116,6 +1123,7 @@ URLGetAsyncData URLGetSync(CString url, int post, CString postData, CString head
     data.username = username;
     data.password = password;
     data.userData = userData;
+    data.strictTls = false;
     URLGetAsyncThread(&data);
     return data;
 }
@@ -1680,17 +1688,14 @@ void msip_call_busy(pjsua_call_id call_id, const CString& reason)
     if (!reason.IsEmpty()) {
         pjsua_msg_data msg_data;
         pjsua_msg_data_init(&msg_data);
-        pj_str_t hvalue, hname;
-        hname = pj_str("Reason");
         CString value;
         value.Format(_T("SIP ;cause=486 ;text=\"%s\""), reason);
-        hvalue = MSIP::StrToPjStr(value);
-        pj_pool_t* pool = pjsua_pool_create("msip_msg_data", 256, 256);
-        pjsip_generic_string_hdr* hdr = pjsip_generic_string_hdr_create(pool, &hname, &hvalue);
-        pj_list_push_back(&msg_data.hdr_list, hdr);
+        pj_str_t hvalue = MSIP::StrToPjStr(value);
+        pjsip_generic_string_hdr h;
+        pjsip_generic_string_hdr_init2(&h, &pj_str("Reason"), &hvalue);
+        pj_list_push_back(&msg_data.hdr_list, &h);
         pjsua_call_hangup(call_id, 486, NULL, &msg_data);
         free(hvalue.ptr);
-        pj_pool_release(pool);
     }
     else {
         pjsua_call_hangup(call_id, 486, NULL, NULL);
@@ -1768,8 +1773,8 @@ void msip_call_recording_start(call_user_data* user_data, pjsua_call_info* call_
                     else {
                         filename.Append(_T(".mp3"));
                     }
-                    char* buf = MSIP::WideCharToPjStr(filename);
-                    if (pjsua_recorder_create(&pj_str(buf), 0, NULL, -1, 0, recorder_id) == PJ_SUCCESS) {
+                    pj_str_t hfilename = MSIP::StrToPjStr(filename);
+                    if (pjsua_recorder_create(&hfilename, 0, NULL, -1, 0, recorder_id) == PJ_SUCCESS) {
                         pjsua_conf_port_id rec_conf_port_id = pjsua_recorder_get_conf_port(*recorder_id);
                         pjsua_conf_connect(call_info->conf_slot, rec_conf_port_id);
                         pjsua_conf_connect(0, rec_conf_port_id);
@@ -1798,7 +1803,7 @@ void msip_call_recording_start(call_user_data* user_data, pjsua_call_info* call_
                             }
                         }
                     }
-                    free(buf);
+                    free(hfilename.ptr);
                     //--
                 }
             }

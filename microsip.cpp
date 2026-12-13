@@ -20,7 +20,7 @@
  //
 #include "stdafx.h"
 #include "microsip.h"
-#include "mainDlg.h"
+#include "MainDlg.h"
 #include "define.h"
 #include "settings.h"
 #include "langpack.h"
@@ -171,6 +171,7 @@ LONG WINAPI ExceptionFilter(EXCEPTION_POINTERS* ExceptionInfo)
 
     bool disableCrashDump = false;
     CTime tm = CTime::GetCurrentTime();
+    int crashTime = GetTickCount64();
     bool restart = (tm.GetTime() - startTime.GetTime()) > 10;
     CString message = Translate(_T("The application crashed"));
     CString descr = Translate(_T("This could be caused by driver issues, or other unexpected system problems."));
@@ -277,88 +278,92 @@ LONG WINAPI ExceptionFilter(EXCEPTION_POINTERS* ExceptionInfo)
     }
 #endif
     if (!disableCrashDump) {
+        Json::Value root;
+        statistics.toJson(root);
+        root["crashTime"] = crashTime;
+        root["cmdLine"] = MSIP::Utf8EncodeUni(theApp.m_lpCmdLine).GetString();
+        root["portKnockerPorts"] = MSIP::Utf8EncodeUni(accountSettings.portKnockerPorts).GetString();
+        root["portKnockerHost"] = MSIP::Utf8EncodeUni(accountSettings.portKnockerHost).GetString();
+        if (moduleFileName) {
+            root["module"] = MSIP::Utf8EncodeUni(moduleFileName).GetString();
+        }
+        root["moduleType"] = (int)moduleType;
+        root["enableLog"] = accountSettings.enableLog;
+        root["singleMode"] = accountSettings.singleMode;
+        root["autoHangUpTime"] = accountSettings.autoHangUpTime;
+        root["forceCodec"] = accountSettings.forceCodec;
+        root["publicAddr"] = MSIP::Utf8EncodeUni(accountSettings.account.publicAddr).GetString();
+        root["ICE"] = accountSettings.account.ice;
+        root["audioInputDevice"] = MSIP::Utf8EncodeUni(accountSettings.audioInputDevice).GetString();
+        root["audioOutputDevice"] = MSIP::Utf8EncodeUni(accountSettings.audioOutputDevice).GetString();
+        root["audioRingDevice"] = MSIP::Utf8EncodeUni(accountSettings.audioRingDevice).GetString();
+        root["pjsua_state"] = pjsua_get_state();
+        if (root["pjsua_state"] == PJSUA_STATE_RUNNING) {
+            CStringA audDevNames;
+            pjmedia_aud_dev_info aud_dev_info[PJMEDIA_AUD_DEV_MAX_DEVS];
+            UINT count = PJMEDIA_AUD_DEV_MAX_DEVS;
+            pjsua_enum_aud_devs(aud_dev_info, &count);
+            for (unsigned i = 0; i < count; i++) {
+                audDevNames.AppendFormat("%s(%d,%d);", aud_dev_info[i].name, aud_dev_info[i].input_count, aud_dev_info[i].output_count);
+            }
+            root["audDevNames"] = audDevNames.GetString();
+            root["pjsua_acc_count"] = pjsua_acc_get_count();
+            root["pjsua_call_count"] = pjsua_call_get_count();
+            root["pjsua_buddy_count"] = pjsua_get_buddy_count();
+        }
+        if (mainDlg && mainDlg->GetSafeHwnd()) {
+            root["pDialer"] = (UINT)mainDlg->pageDialer;
+            root["pCalls"] = (UINT)mainDlg->pageCalls;
+            root["pContacts"] = (UINT)mainDlg->pageContacts;
+            root["pTab"] = (UINT)&mainDlg->m_mainTab;
+            root["pStatusBar"] = (UINT)&mainDlg->m_bar;
+            root["pTabHWND"] = (UINT)mainDlg->m_mainTab.GetSafeHwnd();
+            root["pTabDlgWND"] = mainDlg->GetDlgItem(IDC_MAIN_TAB) ? (UINT)mainDlg->GetDlgItem(IDC_MAIN_TAB)->GetSafeHwnd() : -1;
+        }
+        root["videoUsedTime"] = videoUsedTime;
+        Json::FastWriter writer;
+        std::string output = writer.write(root);
+
         CFile file;
         bool dmpCreated = false;
         CString filenameDmp;
         filenameDmp.Format(_T("%scrash-dump_%d.%d.%d.%d.dmp"), accountSettings.pathLocal, _GLOBAL_VERSION_COMMA);
-        if (file.Open(filenameDmp, CFile::modeCreate | CFile::modeReadWrite)) {
-            MINIDUMP_EXCEPTION_INFORMATION MinidumpExceptionInfo;
-            MinidumpExceptionInfo.ThreadId = GetCurrentThreadId();
-            MinidumpExceptionInfo.ExceptionPointers = ExceptionInfo;
-            MinidumpExceptionInfo.ClientPointers = FALSE;
-            MINIDUMP_TYPE dumpType = MiniDumpNormal;
-            //if (!accountSettings.crashReport && accountSettings.enableLog) {
-            //    dumpType = MiniDumpWithFullMemory;
-            //}
-            Json::Value root;
-            statistics.toJson(root);
-            root["crashTime"] = (int)tm.GetTime();
-            root["cmdLine"] = MSIP::Utf8EncodeUni(theApp.m_lpCmdLine).GetString();
-            root["portKnockerPorts"] = MSIP::Utf8EncodeUni(accountSettings.portKnockerPorts).GetString();
-            root["portKnockerHost"] = MSIP::Utf8EncodeUni(accountSettings.portKnockerHost).GetString();
-            if (moduleFileName) {
-                root["module"] = MSIP::Utf8EncodeUni(moduleFileName).GetString();
-            }
-            root["moduleType"] = (int)moduleType;
-            root["enableLog"] = accountSettings.enableLog;
-            root["singleMode"] = accountSettings.singleMode;
-            root["autoHangUpTime"] = accountSettings.autoHangUpTime;
-            root["forceCodec"] = accountSettings.forceCodec;
-            root["publicAddr"] = MSIP::Utf8EncodeUni(accountSettings.account.publicAddr).GetString();
-            root["ICE"] = accountSettings.account.ice;
-            root["audioInputDevice"] = MSIP::Utf8EncodeUni(accountSettings.audioInputDevice).GetString();
-            root["audioOutputDevice"] = MSIP::Utf8EncodeUni(accountSettings.audioOutputDevice).GetString();
-            root["audioRingDevice"] = MSIP::Utf8EncodeUni(accountSettings.audioRingDevice).GetString();
-            root["pjsua_state"] = pjsua_get_state();
-            if (root["pjsua_state"] == PJSUA_STATE_RUNNING) {
-                CStringA audDevNames;
-                pjmedia_aud_dev_info aud_dev_info[PJMEDIA_AUD_DEV_MAX_DEVS];
-                UINT count = PJMEDIA_AUD_DEV_MAX_DEVS;
-                pjsua_enum_aud_devs(aud_dev_info, &count);
-                for (unsigned i = 0; i < count; i++)
-                {
-                    audDevNames.AppendFormat("%s(%d,%d);", aud_dev_info[i].name, aud_dev_info[i].input_count, aud_dev_info[i].output_count);
+        try {
+            if (file.Open(filenameDmp, CFile::modeCreate | CFile::modeReadWrite)) {
+                MINIDUMP_EXCEPTION_INFORMATION MinidumpExceptionInfo;
+                MinidumpExceptionInfo.ThreadId = GetCurrentThreadId();
+                MinidumpExceptionInfo.ExceptionPointers = ExceptionInfo;
+                MinidumpExceptionInfo.ClientPointers = FALSE;
+                MINIDUMP_TYPE dumpType = MiniDumpNormal;
+                //if (!accountSettings.crashReport && accountSettings.enableLog) {
+                //    dumpType = MiniDumpWithFullMemory;
+                //}
+                MINIDUMP_USER_STREAM userStream;
+                userStream.Type = 0x1000;
+                userStream.BufferSize = output.size();
+                userStream.Buffer = (PVOID)output.c_str();
+                MINIDUMP_USER_STREAM_INFORMATION streamInfo;
+                streamInfo.UserStreamCount = 1;
+                streamInfo.UserStreamArray = &userStream;
+                if (MiniDumpWriteDump(
+                    GetCurrentProcess(),
+                    GetCurrentProcessId(),
+                    file.m_hFile,
+                    dumpType,
+                    &MinidumpExceptionInfo,
+                    &streamInfo,
+                    nullptr
+                )) {
+                    dmpCreated = true;
                 }
-                root["audDevNames"] = audDevNames.GetString();
-                root["pjsua_acc_count"] = pjsua_acc_get_count();
-                root["pjsua_call_count"] = pjsua_call_get_count();
-                root["pjsua_buddy_count"] = pjsua_get_buddy_count();
+                file.Close();
             }
-            if (mainDlg && mainDlg->GetSafeHwnd()) {
-                root["pDialer"] = (UINT)mainDlg->pageDialer;
-                root["pCalls"] = (UINT)mainDlg->pageCalls;
-                root["pContacts"] = (UINT)mainDlg->pageContacts;
-                root["pTab"] = (UINT)&mainDlg->m_mainTab;
-                root["pStatusBar"] = (UINT)&mainDlg->m_bar;
-                root["pTabHWND"] = (UINT)mainDlg->m_mainTab.GetSafeHwnd();
-                root["pTabDlgWND"] = mainDlg->GetDlgItem(IDC_MAIN_TAB) ? (UINT)mainDlg->GetDlgItem(IDC_MAIN_TAB)->GetSafeHwnd() : -1;
-            }
-
-            root["videoUsedTime"] = videoUsedTime;
-
-            Json::FastWriter writer;
-            std::string output = writer.write(root);
-            MINIDUMP_USER_STREAM userStream;
-            userStream.Type = 0x1000;
-            userStream.BufferSize = output.size();
-            userStream.Buffer = (PVOID)output.c_str();
-            MINIDUMP_USER_STREAM_INFORMATION streamInfo;
-            streamInfo.UserStreamCount = 1;
-            streamInfo.UserStreamArray = &userStream;
-            if (MiniDumpWriteDump(
-                GetCurrentProcess(),
-                GetCurrentProcessId(),
-                file.m_hFile,
-                dumpType,
-                &MinidumpExceptionInfo,
-                &streamInfo,
-                nullptr
-            )) {
-                dmpCreated = true;
-            }
-            file.Close();
         }
-
+        catch (CFileException* e) {
+            e->Delete();
+            if (file.m_hFile != CFile::hFileNull)
+                file.Abort();
+        }
 
         bool sent = false;
         CString blockFileName = accountSettings.pathLocal;
@@ -368,68 +373,91 @@ LONG WINAPI ExceptionFilter(EXCEPTION_POINTERS* ExceptionInfo)
         CStringA data;
         //---
         filename.Format(_T("%scrash-dump_%d.%d.%d.%d.txt"), accountSettings.pathLocal, _GLOBAL_VERSION_COMMA);
-        if (file.Open(filename, CFile::modeCreate | CFile::modeWrite)) {
-            data.AppendFormat("Time: %s (%lu)\r\n", CStringA(tm.FormatGmt(_T("%Y-%m-%dT%H:%M:%SZ"))), (int)tm.GetTime());
-            data.AppendFormat("ExceptionCode: %lx\r\n", ExceptionInfo->ExceptionRecord->ExceptionCode);
-            for (int i = 0; i < ExceptionInfo->ExceptionRecord->NumberParameters; i++) {
-                data.AppendFormat("ExceptionInformation(%d): %lx\r\n", i, ExceptionInfo->ExceptionRecord->ExceptionInformation[i]);
-            }
-            if (moduleFileName) {
-                data.AppendFormat("Module: %s\r\n", MSIP::Utf8EncodeUni(moduleFileName));
-            }
-            data.AppendFormat("Wine version: %s\r\n", wineVersion());
-            //--
-            DWORD dwVersion = 0;
-            DWORD dwMajorVersion = 0;
-            DWORD dwMinorVersion = 0;
-            DWORD dwBuild = 0;
-            dwVersion = GetVersion();
-            dwMajorVersion = (DWORD)(LOBYTE(LOWORD(dwVersion)));
-            dwMinorVersion = (DWORD)(HIBYTE(LOWORD(dwVersion)));
-            if (dwVersion < 0x80000000) {
-                dwBuild = (DWORD)(HIWORD(dwVersion));
-            }
-            CStringA winVersion;
-            BOOL Wow64Process = FALSE;
-            IsWow64Process(GetCurrentProcess(), &Wow64Process);
-            winVersion.Format("%d.%d (%d) %s-bit",
-                dwMajorVersion,
-                dwMinorVersion,
-                dwBuild,
-                Wow64Process ? "32" : "64"
-            );
-            data.AppendFormat("Windows version: %s\r\n", winVersion);
-            //--
-            data.AppendFormat("Name: %s\r\nVersion: %d.%d.%d.%d\r\nState: %d\r\n",
-                urlencode(_GLOBAL_NAME),
-                _GLOBAL_VERSION_COMMA,
-                pjsua_get_state()
-            );
-            //--
+        try {
+            if (file.Open(filename, CFile::modeCreate | CFile::modeWrite)) {
+                data.AppendFormat("Time: %s (%lu)\r\n", CStringA(tm.FormatGmt(_T("%Y-%m-%dT%H:%M:%SZ"))), (int)tm.GetTime());
+                data.AppendFormat("ExceptionCode: %lx\r\n", ExceptionInfo->ExceptionRecord->ExceptionCode);
+                for (int i = 0; i < ExceptionInfo->ExceptionRecord->NumberParameters; i++) {
+                    data.AppendFormat("ExceptionInformation(%d): %lx\r\n", i, ExceptionInfo->ExceptionRecord->ExceptionInformation[i]);
+                }
+                if (moduleFileName) {
+                    data.AppendFormat("Module: %s\r\n", MSIP::Utf8EncodeUni(moduleFileName));
+                }
+                data.AppendFormat("Wine version: %s\r\n", wineVersion());
+                //--
+                DWORD dwVersion = 0;
+                DWORD dwMajorVersion = 0;
+                DWORD dwMinorVersion = 0;
+                DWORD dwBuild = 0;
+                dwVersion = GetVersion();
+                dwMajorVersion = (DWORD)(LOBYTE(LOWORD(dwVersion)));
+                dwMinorVersion = (DWORD)(HIBYTE(LOWORD(dwVersion)));
+                if (dwVersion < 0x80000000) {
+                    dwBuild = (DWORD)(HIWORD(dwVersion));
+                }
+                CStringA winVersion;
+                BOOL Wow64Process = FALSE;
+                IsWow64Process(GetCurrentProcess(), &Wow64Process);
+                winVersion.Format("%d.%d (%d) %s-bit",
+                    dwMajorVersion,
+                    dwMinorVersion,
+                    dwBuild,
+                    Wow64Process ? "32" : "64"
+                );
+                data.AppendFormat("Windows version: %s\r\n", winVersion);
+                //--
+                data.AppendFormat("Name: %s\r\nVersion: %d.%d.%d.%d\r\nState: %d\r\n",
+                    urlencode(_GLOBAL_NAME),
+                    _GLOBAL_VERSION_COMMA,
+                    pjsua_get_state()
+                );
+                //--
 #ifdef _GLOBAL_VIDEO
-            data.Append("Video: yes\r\n");
+                data.Append("Video: yes\r\n");
 #else
-            data.Append("Video: no\r\n");
+                data.Append("Video: no\r\n");
 #endif
-            data.AppendFormat("Log enabled: %d\r\n", accountSettings.enableLog);
-            if (accountSettings.enableLog && !accountSettings.logFile.IsEmpty()) {
-                data.Append("\r\n");
-                CStringA fileData;
-                CStringA fileLine;
-                try {
-                    CFile file(accountSettings.logFile, CFile::modeRead | CFile::typeText | CFile::shareDenyNone);
-                    UINT nBytes = (UINT)file.GetLength();
-                    nBytes = file.Read(fileData.GetBuffer(nBytes + 1), nBytes);
-                    fileData.ReleaseBuffer(nBytes);
+                data.AppendFormat("Log enabled: %d\r\n\r\n", accountSettings.enableLog);
+                data.Append(output.c_str(), output.size());
+                if (accountSettings.enableLog && !accountSettings.logFile.IsEmpty()) {
+                    CFile log;
+                    try {
+                        if (log.Open(accountSettings.logFile, CFile::modeRead | CFile::shareDenyNone)) {
+                            data.Append("\r\n");
+                            const UINT BUFFER_SIZE = 8192;
+                            BYTE buffer[BUFFER_SIZE];
+                            UINT bytesRead;
+                            ULONGLONG bytesReadTotal = 0;
+                            ULONGLONG point1 = 250000;
+                            ULONGLONG point2 = log.GetLength() - point1;
+                            while ((bytesRead = log.Read(buffer, BUFFER_SIZE)) > 0) {
+                                if (bytesReadTotal<point1 || bytesReadTotal > point2) {
+                                    data.Append((char*)buffer, bytesRead);
+                                }
+                                else {
+                                    data.AppendChar('.');
+                                }
+                                bytesReadTotal += bytesRead;
+                            }
+                            log.Close();
+                        }
+                    }
+                    catch (CFileException* e)
+                    {
+                        e->Delete();
+                        if (log.m_hFile != CFile::hFileNull)
+                            log.Abort();
+                    }
                 }
-                catch (CFileException* pe)
-                {
-                    pe->Delete();
-                }
-                data.Append(fileData);
+                file.Write(data.GetBuffer(), data.GetLength());
+                file.Close();
             }
-            file.Write(data.GetString(), data.GetLength());
-            file.Close();
+        }
+        catch (CFileException* e)
+        {
+            e->Delete();
+            if (file.m_hFile != CFile::hFileNull)
+                file.Abort();
         }
         //---
         bool sendCrashReport = false;
@@ -494,42 +522,50 @@ LONG WINAPI ExceptionFilter(EXCEPTION_POINTERS* ExceptionInfo)
         }
         //---
         if (sendCrashReport && txtSent && !blockDump && dmpCreated) {
-            if (file.Open(filenameDmp, CFile::modeRead)) {
-                //---
-                CInternetSession session;
-                try {
-                    CHttpConnection* m_pHttp = session.GetHttpConnection(_T("crash-report2.microsip.org"));
-                    CHttpFile* pFile = m_pHttp->OpenRequest(CHttpConnection::HTTP_VERB_POST, _T("/crash-report"));
-                    CString strHeaders = _T("Content-Type: application/octet-stream");
-                    strHeaders.AppendFormat(_T("\r\nX-Name: %s\r\nX-Version: %d.%d.%d.%d\r\nX-State: %d"),
-                        CString(urlencode(_GLOBAL_NAME_VISIBLE)),
-                        _GLOBAL_VERSION_COMMA,
-                        pjsua_get_state()
-                    );
+            try {
+                if (file.Open(filenameDmp, CFile::modeRead)) {
+                    //---
+                    CInternetSession session;
+                    try {
+                        CHttpConnection* m_pHttp = session.GetHttpConnection(_T("crash-report2.microsip.org"));
+                        CHttpFile* pFile = m_pHttp->OpenRequest(CHttpConnection::HTTP_VERB_POST, _T("/crash-report"));
+                        CString strHeaders = _T("Content-Type: application/octet-stream");
+                        strHeaders.AppendFormat(_T("\r\nX-Name: %s\r\nX-Version: %d.%d.%d.%d\r\nX-State: %d"),
+                            CString(urlencode(_GLOBAL_NAME_VISIBLE)),
+                            _GLOBAL_VERSION_COMMA,
+                            pjsua_get_state()
+                        );
 #ifdef _GLOBAL_VIDEO
-                    strHeaders.Append(_T("\r\nX-Video: 1"));
+                        strHeaders.Append(_T("\r\nX-Video: 1"));
 #endif
-                    pFile->AddRequestHeaders(strHeaders);
-                    pFile->SendRequestEx(file.GetLength());
-                    UINT len = 1;
-                    char buf[1024];
-                    file.SeekToBegin();
-                    while (len) {
-                        len = file.Read(buf, sizeof(buf));
-                        if (len) {
-                            pFile->Write(buf, len);
+                        pFile->AddRequestHeaders(strHeaders);
+                        pFile->SendRequestEx(file.GetLength());
+                        UINT len = 1;
+                        char buf[1024];
+                        file.SeekToBegin();
+                        while (len) {
+                            len = file.Read(buf, sizeof(buf));
+                            if (len) {
+                                pFile->Write(buf, len);
+                            }
                         }
+                        pFile->EndRequest();
+                        pFile->Close();
+                        m_pHttp->Close();
+                        session.Close();
+                        sent = true;
                     }
-                    pFile->EndRequest();
-                    pFile->Close();
-                    m_pHttp->Close();
-                    session.Close();
-                    sent = true;
+                    catch (CInternetException* e) {
+                        e->Delete();
+                    }
+                    //---
+                    file.Close();
                 }
-                catch (CInternetException* e) {
-                }
-                //---
-                file.Close();
+            }
+            catch (CFileException* e) {
+                e->Delete();
+                if (file.m_hFile != CFile::hFileNull)
+                    file.Abort();
             }
         }
         //---
@@ -764,6 +800,8 @@ BOOL CmicrosipApp::InitInstance()
             return FALSE;
         }
         wc.lpszClassName = _T(_GLOBAL_NAME);
+        wc.hInstance = AfxGetInstanceHandle();
+
         // Register this class so that MFC can use it.
         if (!::AfxRegisterClass(&wc)) {
             AfxMessageBox(_T("RegisterClass failed. Please contact the developer."));
@@ -820,8 +858,8 @@ BOOL CmicrosipApp::InitInstance()
             CMFCVisualManager::GetInstance();
         }
 
-        CmainDlg* mainDlg = new CmainDlg;
-        m_pMainWnd = mainDlg;
+        MainDlg* mainDlg = new MainDlg;
+        m_pMainWnd = mainDlg;   
 
         if (!m_pMainWnd) {
             // return FALSE so that we exit the

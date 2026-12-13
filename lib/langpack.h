@@ -15,7 +15,6 @@ struct LangPackEntry {
 };
 
 struct LangPackStruct {
-	TCHAR filename[MAX_PATH];
 	char  language[64];
 	char  lastModifiedUsing[64];
 	char  authors[256];

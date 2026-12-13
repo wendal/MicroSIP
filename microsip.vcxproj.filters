@@ -78,7 +78,7 @@
     <ClCompile Include="jumplist.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="mainDlg.cpp">
+    <ClCompile Include="MainDlg.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="MessagesDlg.cpp">
@@ -87,7 +87,7 @@
     <ClCompile Include="microsip.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="Preview.cpp">
+    <ClCompile Include="PreviewDlg.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="RinginDlg.cpp">
@@ -105,7 +105,7 @@
     <ClCompile Include="stdafx.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="Transfer.cpp">
+    <ClCompile Include="TransferDlg.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="IconButton.cpp">
@@ -121,9 +121,6 @@
       <Filter>Source Files\lib</Filter>
     </ClCompile>
     <ClCompile Include="lib\CSVFile.cpp">
-      <Filter>Source Files\lib</Filter>
-    </ClCompile>
-    <ClCompile Include="lib\VisualStylesXP.cpp">
       <Filter>Source Files\lib</Filter>
     </ClCompile>
     <ClCompile Include="lib\jsoncpp\json_reader.cpp">
@@ -201,6 +198,9 @@
     <ClCompile Include="Data\ContactsRepository.cpp">
       <Filter>Source Files\Data</Filter>
     </ClCompile>
+    <ClCompile Include="ExceptionHelper.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="AccountDlg.h">
@@ -248,7 +248,7 @@
     <ClInclude Include="jumplist.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="mainDlg.h">
+    <ClInclude Include="MainDlg.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="MessagesDlg.h">
@@ -260,7 +260,7 @@
     <ClInclude Include="MMNotificationClient.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Preview.h">
+    <ClInclude Include="PreviewDlg.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Resource.h">
@@ -284,7 +284,7 @@
     <ClInclude Include="targetver.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Transfer.h">
+    <ClInclude Include="TransferDlg.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="IconButton.h">
@@ -300,9 +300,6 @@
       <Filter>Header Files\lib</Filter>
     </ClInclude>
     <ClInclude Include="lib\CSVFile.h">
-      <Filter>Header Files\lib</Filter>
-    </ClInclude>
-    <ClInclude Include="lib\VisualStylesXP.h">
       <Filter>Header Files\lib</Filter>
     </ClInclude>
     <ClInclude Include="lib\jsoncpp\json\json.h">
@@ -471,6 +468,7 @@
     <None Include="res\menu.rc2">
       <Filter>Resource Files</Filter>
     </None>
+    <None Include="packages.config" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="main.rc">

@@ -23,6 +23,8 @@
 #include "const.h"
 #include "Contacts.h"
 
+#include <afxwin.h>
+
 enum msip_action {
 	MSIP_ACTION_TRANSFER,
 	MSIP_ACTION_ATTENDED_TRANSFER,
@@ -30,14 +32,16 @@ enum msip_action {
 	MSIP_ACTION_FORWARD,
 };
 
-class Transfer :
+class TransferDlg :
 	public CThemeDialog
 {
 private:
     void SetDropDownWidth(CComboBox& combo);
+
+    CComboBox m_combobox;
 public:
-	Transfer(CWnd* pParent = NULL);	// standard constructor
-	~Transfer();
+	TransferDlg(CWnd* pParent = NULL);	// standard constructor
+	~TransferDlg();
 	enum { IDD = IDD_TRANSFER };
 	msip_action action;
 	pjsua_call_id callId;
@@ -51,6 +55,7 @@ protected:
 	afx_msg void OnDestroy();
 	virtual BOOL OnInitDialog();
 	virtual void PostNcDestroy();
+    virtual void DoDataExchange(CDataExchange* pDX);
 	DECLARE_MESSAGE_MAP()
 public:
 	afx_msg int OnCreate(LPCREATESTRUCT lpCreateStruct);

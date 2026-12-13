@@ -19,7 +19,7 @@
 #include "stdafx.h"
 #include "microsip.h"
 #include "AAOptionsDlg.h"
-#include "mainDlg.h"
+#include "MainDlg.h"
 #include "langpack.h"
 #include "settings.h"
 
@@ -84,12 +84,17 @@ BOOL AAOptionsDlg::OnInitDialog()
 
 void AAOptionsDlg::OnDestroy()
 {
-    mainDlg->settingsDlg->aaOptionsDlg = nullptr;
+    if (mainDlg->settingsDlg->aaOptionsDlg == this) {
+        mainDlg->settingsDlg->aaOptionsDlg = nullptr;
+    }
     CThemeDialog::OnDestroy();
 }
 
 void AAOptionsDlg::PostNcDestroy()
 {
+    if (mainDlg->settingsDlg->aaOptionsDlg == this) {
+        mainDlg->settingsDlg->aaOptionsDlg = nullptr;
+    }
     CThemeDialog::PostNcDestroy();
     delete this;
 }

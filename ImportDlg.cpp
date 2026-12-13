@@ -19,7 +19,7 @@
 #include "stdafx.h"
 #include "ImportDlg.h"
 
-#include "mainDlg.h"
+#include "MainDlg.h"
 #include "settings.h"
 #include "global.h"
 #include "langpack.h"
@@ -27,10 +27,7 @@
 ImportDlg::ImportDlg(CWnd* pParent /*=NULL*/)
     : CThemeDialog(ImportDlg::IDD, pParent)
 {
-    if (!Create(IDD, pParent)) {
-        AfxMessageBox(_T("Failed to create import window on your system"));
-        exit(0);
-    }
+    Create(IDD, pParent);
 }
 
 ImportDlg::~ImportDlg(void)
@@ -57,12 +54,17 @@ BOOL ImportDlg::OnInitDialog()
 
 void ImportDlg::OnDestroy()
 {
-    mainDlg->importDlg = NULL;
+    if (mainDlg->importDlg == this) {
+        mainDlg->importDlg = nullptr;
+    }
     CThemeDialog::OnDestroy();
 }
 
 void ImportDlg::PostNcDestroy()
 {
+    if (mainDlg->importDlg == this) {
+        mainDlg->importDlg = nullptr;
+    }
     CThemeDialog::PostNcDestroy();
     delete this;
 }

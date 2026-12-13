@@ -121,6 +121,10 @@ public:
     int createdTimeCancel;
     int trayNotifyTime;
 
+    int deleteUserDataTime;
+    int deleteUserDataId;
+    int deleteUserData;
+
     int postRecreateTimeOk;
     int postRecreateTimeCancel;
     int showWindowTime;
@@ -224,6 +228,10 @@ public:
         root["createdTimeCancel"] = createdTimeCancel;
 
         root["trayNotifyTime"] = trayNotifyTime;
+
+        root["deleteUserDataTime"] = deleteUserDataTime;
+        root["deleteUserDataId"] = deleteUserDataId;
+        root["deleteUserData"] = deleteUserData;
         
         root["postRecreateTimeOk"] = postRecreateTimeOk;
         root["postRecreateTimeCancel"] = postRecreateTimeCancel;

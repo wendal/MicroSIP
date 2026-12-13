@@ -461,17 +461,22 @@ pj_str_t MSIP::StrToPjStr(const CString& str)
 char* MSIP::WideCharToPjStr(const CString& str)
 {
     // do not forget to free memory after call
-    int len = str.GetLength() * 4;
-    char* buf = (char*)malloc(len + 1);
-    pj_unicode_to_ansi(str.GetString(), -1, buf, len + 1);
+    int buf_size = str.GetLength() * 4 + 1;
+    char* buf = (char*)malloc(buf_size);
+    pj_unicode_to_ansi(str.GetString(), -1, buf, buf_size);
     return buf;
 }
 
-void MSIP::OpenURL(const CString& url)
+void MSIP::OpenURL(const CString& url, HWND hwnd)
 {
-    CString param;
-    param.Format(_T("url.dll,FileProtocolHandler %s"), url);
-    ShellExecute(NULL, NULL, _T("rundll32.exe"), param, NULL, SW_SHOWNORMAL);
+    ShellExecuteW(
+        hwnd,
+        L"open",
+        url,
+        nullptr,
+        nullptr,
+        SW_SHOWNORMAL
+    );
 }
 
 void MSIP::OpenFile(const CString& filename)

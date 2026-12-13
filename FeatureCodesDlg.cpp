@@ -19,7 +19,7 @@
 #include "stdafx.h"
 #include "microsip.h"
 #include "FeatureCodesDlg.h"
-#include "mainDlg.h"
+#include "MainDlg.h"
 #include "langpack.h"
 #include "settings.h"
 #include "Resource.h"
@@ -63,12 +63,17 @@ BOOL FeatureCodesDlg::OnInitDialog()
 
 void FeatureCodesDlg::OnDestroy()
 {
-    mainDlg->settingsDlg->featureCodesDlg = NULL;
+    if (mainDlg->settingsDlg->featureCodesDlg == this) {
+        mainDlg->settingsDlg->featureCodesDlg = nullptr;
+    }
     CThemeDialog::OnDestroy();
 }
 
 void FeatureCodesDlg::PostNcDestroy()
 {
+    if (mainDlg->settingsDlg->featureCodesDlg == this) {
+        mainDlg->settingsDlg->featureCodesDlg = nullptr;
+    }
     CThemeDialog::PostNcDestroy();
     delete this;
 }

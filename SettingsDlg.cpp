@@ -20,10 +20,10 @@
 #include <afxshellmanager.h>
 
 #include "SettingsDlg.h"
-#include "mainDlg.h"
+#include "MainDlg.h"
+#include "PreviewDlg.h"
 #include "settings.h"
 #include "global.h"
-#include "Preview.h"
 #include "langpack.h"
 
 static CString defaultActionItems[] = {
@@ -46,10 +46,7 @@ _T("Message"),
 SettingsDlg::SettingsDlg(CWnd* pParent /*=NULL*/)
     : CThemeDialog(SettingsDlg::IDD, pParent)
 {
-    if (!Create(IDD, pParent)) {
-        AfxMessageBox(_T("Failed to create settings window on your system"));
-        exit(0);
-    }
+    Create(IDD, pParent);
 }
 
 SettingsDlg::~SettingsDlg(void)
@@ -80,8 +77,8 @@ BOOL SettingsDlg::OnInitDialog()
     m_bAllowDark = true;
     CThemeDialog::OnInitDialog();
 
-    aaOptionsDlg = NULL;
-    featureCodesDlg = NULL;
+    aaOptionsDlg = nullptr;
+    featureCodesDlg = nullptr;
 
     TranslateDialog(this->m_hWnd);
 
@@ -411,12 +408,17 @@ BOOL SettingsDlg::OnInitDialog()
 
 void SettingsDlg::OnDestroy()
 {
-    mainDlg->settingsDlg = nullptr;
+    if (mainDlg->settingsDlg == this) {
+        mainDlg->settingsDlg = nullptr;
+    }
     CThemeDialog::OnDestroy();
 }
 
 void SettingsDlg::PostNcDestroy()
 {
+    if (mainDlg->settingsDlg == this) {
+        mainDlg->settingsDlg = nullptr;
+    }
     CThemeDialog::PostNcDestroy();
     delete this;
 }
@@ -489,7 +491,11 @@ void SettingsDlg::OnBnClickedOk()
 {
     ShowWindow(SW_HIDE);
 
-    statistics.settingsTime = CTime::GetCurrentTime().GetTime();
+    if (g_bClosingApp) {
+        return;
+    }
+
+    statistics.settingsTime = GetTickCount64();
 
     mainDlg->PJDestroy();
     PostMessage(UM_UPDATE_SETTINGS, 0, 0); // Callbacks must be processed before a new session starts
@@ -765,6 +771,11 @@ void SettingsDlg::OnBnClickedAAOptions()
 {
     if (!aaOptionsDlg) {
         aaOptionsDlg = new AAOptionsDlg(this);
+        if (!aaOptionsDlg->GetSafeHwnd()) {
+            AfxMessageBox(errorStrCreateWindow + L": AAOptions");
+            delete aaOptionsDlg;
+            aaOptionsDlg = nullptr;
+        }
     }
     else {
         aaOptionsDlg->SetForegroundWindow();
@@ -868,6 +879,11 @@ void SettingsDlg::OnNMClickSyslinkFeatureCodes(NMHDR* pNMHDR, LRESULT* pResult)
 {
     if (!featureCodesDlg) {
         featureCodesDlg = new FeatureCodesDlg(this);
+        if (!featureCodesDlg->GetSafeHwnd()) {
+            AfxMessageBox(errorStrCreateWindow + L": FeatureCodes");
+            delete featureCodesDlg;
+            featureCodesDlg = nullptr;
+        }
     }
     else {
         featureCodesDlg->SetForegroundWindow();
@@ -1037,10 +1053,10 @@ void SettingsDlg::OnBnClickedPreview()
     combobox = (CComboBox*)GetDlgItem(IDC_SETTINGS_VID_CAP_DEV);
     CString name;
     combobox->GetWindowText(name);
-    if (!mainDlg->previewWin) {
-        mainDlg->previewWin = new Preview(mainDlg);
+    if (!mainDlg->previewDlg) {
+        mainDlg->previewDlg = new PreviewDlg(mainDlg);
     }
-    mainDlg->previewWin->Start(mainDlg->VideoCaptureDeviceId(name));
+    mainDlg->previewDlg->Start(mainDlg->VideoCaptureDeviceId(name));
 }
 #endif
 

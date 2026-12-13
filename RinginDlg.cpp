@@ -19,7 +19,7 @@
 #include "stdafx.h"
 #include "RinginDlg.h"
 #include "langpack.h"
-#include "mainDlg.h"
+#include "MainDlg.h"
 #include "settings.h"
 #include "Markup.h"
 

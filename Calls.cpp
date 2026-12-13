@@ -24,7 +24,7 @@
 #include "settings.h"
 #include <pjsua-lib/pjsua.h>
 #include <pjsua-lib/pjsua_internal.h>
-#include "mainDlg.h"
+#include "MainDlg.h"
 #include "langpack.h"
 #include "CSVFile.h"
 #include "Markup.h"
@@ -55,7 +55,7 @@ BOOL Calls::OnInitDialog()
 {
     CBaseDialog::OnInitDialog();
 
-    AutoMove(IDC_CALLS, 0, 0, 100, 100);
+    AutoMove(m_list.GetSafeHwnd(), 0, 0, 100, 100);
     AutoMove(IDC_SEARCH_PICTURE, 0, 100, 0, 0);
     AutoMove(IDC_FILER_VALUE, 0, 100, 100, 0);
 
@@ -72,24 +72,23 @@ BOOL Calls::OnInitDialog()
     imageList->Add(theApp.LoadIcon(IDI_CALL_MISS));
     imageList->Add(theApp.LoadIcon(IDI_CALL_MISS_1));
 
-    CListCtrl* list = (CListCtrl*)GetDlgItem(IDC_CALLS);
-    //list->SetExtendedStyle( list->GetExtendedStyle() |  LVS_EX_FULLROWSELECT | LVS_EX_AUTOSIZECOLUMNS);
-    list->SetExtendedStyle(list->GetExtendedStyle() | LVS_EX_FULLROWSELECT);
-    list->SetImageList(imageList, LVSIL_SMALL);
+    //m_list.SetExtendedStyle( m_list.GetExtendedStyle() |  LVS_EX_FULLROWSELECT | LVS_EX_AUTOSIZECOLUMNS);
+    m_list.SetExtendedStyle(m_list.GetExtendedStyle() | LVS_EX_FULLROWSELECT);
+    m_list.SetImageList(imageList, LVSIL_SMALL);
 
-    CFont* font = list->GetFont();
+    CFont* font = m_list.GetFont();
     LOGFONT lf;
     font->GetLogFont(&lf);
     lf.lfHeight = -MulDiv(12, dpiY, 96);
     font = new CFont();
     font->CreateFontIndirect(&lf);
-    list->SetFont(font);
+    m_list.SetFont(font);
     ((CEdit*)GetDlgItem(IDC_FILER_VALUE))->SetFont(font);
-    list->InsertColumn(MSIP_CALLS_COL_NAME, Translate(_T("Name")), LVCFMT_LEFT, accountSettings.callsWidth0 > 0 ? accountSettings.callsWidth0 : 160);
-    list->InsertColumn(MSIP_CALLS_COL_NUMBER, Translate(_T("Number")), LVCFMT_LEFT, accountSettings.callsWidth1 > 0 ? accountSettings.callsWidth1 : 100);
-    list->InsertColumn(MSIP_CALLS_COL_TIME, Translate(_T("Time")), LVCFMT_LEFT, accountSettings.callsWidth2 > 0 ? accountSettings.callsWidth2 : 135);
-    list->InsertColumn(MSIP_CALLS_COL_DURATION, Translate(_T("Duration")), LVCFMT_LEFT, accountSettings.callsWidth3 > 0 ? accountSettings.callsWidth3 : 70);
-    list->InsertColumn(MSIP_CALLS_COL_INFO, Translate(_T("Information")), LVCFMT_LEFT, accountSettings.callsWidth4 > 0 ? accountSettings.callsWidth4 : 120);
+    m_list.InsertColumn(MSIP_CALLS_COL_NAME, Translate(_T("Name")), LVCFMT_LEFT, accountSettings.callsWidth0 > 0 ? accountSettings.callsWidth0 : 160);
+    m_list.InsertColumn(MSIP_CALLS_COL_NUMBER, Translate(_T("Number")), LVCFMT_LEFT, accountSettings.callsWidth1 > 0 ? accountSettings.callsWidth1 : 100);
+    m_list.InsertColumn(MSIP_CALLS_COL_TIME, Translate(_T("Time")), LVCFMT_LEFT, accountSettings.callsWidth2 > 0 ? accountSettings.callsWidth2 : 135);
+    m_list.InsertColumn(MSIP_CALLS_COL_DURATION, Translate(_T("Duration")), LVCFMT_LEFT, accountSettings.callsWidth3 > 0 ? accountSettings.callsWidth3 : 70);
+    m_list.InsertColumn(MSIP_CALLS_COL_INFO, Translate(_T("Information")), LVCFMT_LEFT, accountSettings.callsWidth4 > 0 ? accountSettings.callsWidth4 : 120);
 
     CString filename = accountSettings.pathRoaming + _T("call_log.db");
     static Database db(CStringToUtf8(filename));
@@ -99,8 +98,9 @@ BOOL Calls::OnInitDialog()
     catch (const SQLite::Exception& e)
     {
         CString str;
-        str.Format(_T("Failed to initialize call history database %s"), filename);
-        throw std::runtime_error(CW2A(str, CP_UTF8));
+        str.Format(_T("Failed to initialize call history database. Check file permissions or back up and delete the database file if corrupted. %s"), filename);
+        AfxMessageBox(str, MB_ICONERROR);
+        exit(EXIT_FAILURE);
     }
 
     static CallsService callsService(std::make_unique<CallsRepository>(db.Get()));
@@ -122,9 +122,6 @@ void Calls::OnCreated()
 void Calls::PostNcDestroy()
 {
     CBaseDialog::PostNcDestroy();
-    //mainDlg->pageCalls = NULL;
-    //delete imageList;
-    //delete this;
 }
 
 void Calls::DoDataExchange(CDataExchange* pDX)
@@ -218,10 +215,9 @@ void Calls::OnEndtrack(NMHDR* pNMHDR, LRESULT* pResult)
 
 void Calls::OnBnClickedOk()
 {
-    CListCtrl* list = (CListCtrl*)GetDlgItem(IDC_CALLS);
-    POSITION pos = list->GetFirstSelectedItemPosition();
+    POSITION pos = m_list.GetFirstSelectedItemPosition();
     if (pos) {
-        DefaultItemAction(list->GetNextSelectedItem(pos));
+        DefaultItemAction(m_list.GetNextSelectedItem(pos));
     }
 }
 
@@ -275,15 +271,14 @@ LRESULT Calls::OnContextMenu(WPARAM wParam, LPARAM lParam)
     int y = GET_Y_LPARAM(lParam);
     POINT pt = { x, y };
     RECT rc;
-    CListCtrl* list = (CListCtrl*)GetDlgItem(IDC_CALLS);
-    POSITION pos = list->GetFirstSelectedItemPosition();
+    POSITION pos = m_list.GetFirstSelectedItemPosition();
     int selectedItem = -1;
     int selectedItem2 = -1;
     if (pos) {
-        selectedItem = list->GetNextSelectedItem(pos);
+        selectedItem = m_list.GetNextSelectedItem(pos);
     }
     if (selectedItem != -1) {
-        selectedItem2 = list->GetNextSelectedItem(pos);
+        selectedItem2 = m_list.GetNextSelectedItem(pos);
     }
     if (x != -1 || y != -1) {
         ScreenToClient(&pt);
@@ -294,8 +289,8 @@ LRESULT Calls::OnContextMenu(WPARAM wParam, LPARAM lParam)
     }
     else {
         if (selectedItem != -1) {
-            list->GetItemPosition(selectedItem, &pt);
-            list->ClientToScreen(&pt);
+            m_list.GetItemPosition(selectedItem, &pt);
+            m_list.ClientToScreen(&pt);
             x = 40 + pt.x;
             y = 8 + pt.y;
         }
@@ -312,9 +307,9 @@ LRESULT Calls::OnContextMenu(WPARAM wParam, LPARAM lParam)
             TranslateMenu(tracker->m_hMenu);
             bool disabled = selectedItem == -1;
             if (!disabled) {
-                POSITION pos = list->GetFirstSelectedItemPosition();
-                int i = list->GetNextSelectedItem(pos);
-                Call* pCall = reinterpret_cast<Call*>(list->GetItemData(i));
+                POSITION pos = m_list.GetFirstSelectedItemPosition();
+                int i = m_list.GetNextSelectedItem(pos);
+                Call* pCall = reinterpret_cast<Call*>(m_list.GetItemData(i));
                 if (mainDlg->pageContacts->FindContact(pCall->number)) {
                     disabled = true;
                 }
@@ -376,11 +371,10 @@ void Calls::MessageDlgOpen(BOOL isCall, BOOL hasVideo)
         mainDlg->GotoTab(0);
         return;
     }
-    CListCtrl* list = (CListCtrl*)GetDlgItem(IDC_CALLS);
-    POSITION pos = list->GetFirstSelectedItemPosition();
+    POSITION pos = m_list.GetFirstSelectedItemPosition();
     if (pos) {
-        int i = list->GetNextSelectedItem(pos);
-        Call* pCall = reinterpret_cast<Call*>(list->GetItemData(i));
+        int i = m_list.GetNextSelectedItem(pos);
+        Call* pCall = reinterpret_cast<Call*>(m_list.GetItemData(i));
         CString number = pCall->number;
         if (isCall) {
             mainDlg->MakeCall(number, hasVideo, false, pCall->type != MSIP_CALL_TYPE_OUTGOING, pCall->name);
@@ -433,11 +427,10 @@ void Calls::OnMenuAdd()
 
 void Calls::OnMenuCopy()
 {
-    CListCtrl* list = (CListCtrl*)GetDlgItem(IDC_CALLS);
-    POSITION pos = list->GetFirstSelectedItemPosition();
+    POSITION pos = m_list.GetFirstSelectedItemPosition();
     if (pos) {
-        int i = list->GetNextSelectedItem(pos);
-        Call* pCall = reinterpret_cast<Call*>(list->GetItemData(i));
+        int i = m_list.GetNextSelectedItem(pos);
+        Call* pCall = reinterpret_cast<Call*>(m_list.GetItemData(i));
         mainDlg->CopyStringToClipboard(pCall->number);
     }
 }
